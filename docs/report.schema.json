@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://specwatch.dev/schemas/report-v1.schema.json",
+  "title": "specwatch JSON Report Schema v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "tool",
+    "spec",
+    "input",
+    "summary",
+    "coverage",
+    "findings",
+    "patch"
+  ],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "const": "specwatch" },
+        "version": { "type": "string", "minLength": 1 }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "openapi", "operations"],
+      "properties": {
+        "path": { "type": "string" },
+        "openapi": { "type": "string", "pattern": "^3\\.(0|1)\\.[0-9]+$" },
+        "operations": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "files",
+        "exchanges_total",
+        "exchanges_checked",
+        "exchanges_skipped",
+        "dropped",
+        "truncated_bodies",
+        "child_exit_code"
+      ],
+      "properties": {
+        "kind": { "enum": ["har", "proxy"] },
+        "files": { "type": "array", "items": { "type": "string" } },
+        "exchanges_total": { "type": "integer", "minimum": 0 },
+        "exchanges_checked": { "type": "integer", "minimum": 0 },
+        "exchanges_skipped": { "type": "integer", "minimum": 0 },
+        "dropped": { "type": "integer", "minimum": 0 },
+        "truncated_bodies": { "type": "integer", "minimum": 0 },
+        "child_exit_code": { "type": ["integer", "null"] }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["result", "fail_on", "errors", "warnings", "infos"],
+      "properties": {
+        "result": { "enum": ["pass", "fail"] },
+        "fail_on": { "enum": ["error", "warning", "info", "never"] },
+        "errors": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 },
+        "infos": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operations", "responses", "items"],
+      "properties": {
+        "operations": { "$ref": "#/$defs/coverageStat" },
+        "responses": { "$ref": "#/$defs/coverageStat" },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "method",
+              "path",
+              "operation_id",
+              "hits",
+              "responses",
+              "undocumented_statuses"
+            ],
+            "properties": {
+              "method": { "type": "string" },
+              "path": { "type": "string" },
+              "operation_id": { "type": ["string", "null"] },
+              "hits": { "type": "integer", "minimum": 0 },
+              "responses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "hits"],
+                  "properties": {
+                    "status": { "type": "string" },
+                    "hits": { "type": "integer", "minimum": 0 }
+                  }
+                }
+              },
+              "undocumented_statuses": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status", "hits"],
+                  "properties": {
+                    "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+                    "hits": { "type": "integer", "minimum": 0 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "severity",
+          "message",
+          "fingerprint",
+          "occurrences",
+          "exchanges",
+          "operation",
+          "location",
+          "details"
+        ],
+        "properties": {
+          "rule": { "type": "string", "pattern": "^SW-[A-Z0-9-]+$" },
+          "severity": { "enum": ["error", "warning", "info"] },
+          "message": { "type": "string" },
+          "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+          "occurrences": { "type": "integer", "minimum": 1 },
+          "exchanges": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["seq", "method", "url", "status", "source"],
+              "properties": {
+                "seq": { "type": "integer", "minimum": 0 },
+                "method": { "type": "string" },
+                "url": { "type": "string" },
+                "status": { "type": ["integer", "null"] },
+                "source": { "type": "string" }
+              }
+            }
+          },
+          "operation": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["method", "path", "operation_id"],
+            "properties": {
+              "method": { "type": "string" },
+              "path": { "type": "string" },
+              "operation_id": { "type": ["string", "null"] }
+            }
+          },
+          "location": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "part",
+              "instance_pointer",
+              "spec_pointer",
+              "spec_line",
+              "spec_column"
+            ],
+            "properties": {
+              "part": { "type": "string" },
+              "instance_pointer": { "type": ["string", "null"] },
+              "spec_pointer": { "type": ["string", "null"] },
+              "spec_line": { "type": ["integer", "null"], "minimum": 1 },
+              "spec_column": { "type": ["integer", "null"], "minimum": 1 }
+            }
+          },
+          "details": { "type": "object" }
+        }
+      }
+    },
+    "patch": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["ops", "skipped"],
+      "properties": {
+        "ops": { "type": "array", "items": { "type": "object" } },
+        "skipped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["pointer", "reason"],
+            "properties": {
+              "pointer": { "type": "string" },
+              "reason": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "coverageStat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["covered", "total", "percent"],
+      "properties": {
+        "covered": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 },
+        "percent": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    }
+  }
+}
