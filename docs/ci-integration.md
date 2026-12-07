@@ -8,7 +8,7 @@
 
 | ワークフロー | トリガ | 実行内容 |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | `push` / `pull_request` | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --locked`（`ubuntu-latest`, `macos-latest`, `windows-latest`）、MSRV ジョブ（Rust `1.85.0` で `cargo check`）、`cargo deny check` |
+| `.github/workflows/ci.yml` | `push` / `pull_request` | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --locked`（`ubuntu-latest`, `macos-latest`, `windows-latest`）、MSRV ジョブ（Rust `1.88.0` で `cargo check`）、`cargo deny check` |
 | `.github/workflows/release.yml` | `v*` タグ | `cargo-dist` (`dist init`) が生成したリリースワークフロー |
 | `.github/workflows/release-plz.yml` | `main` への `push` | バージョン更新 PR、CHANGELOG 生成、マージ時の crates.io 公開（`specwatch-core` → `specwatch`）とタグ作成（※） |
 | `.github/workflows/audit.yml` | 週次 `cron` | `cargo deny check advisories`（失敗時は自動 Issue 起票） |

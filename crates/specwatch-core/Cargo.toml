@@ -1,0 +1,30 @@
+[package]
+name = "specwatch-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+description = "Synchronous core engine for OpenAPI 3.0/3.1 contract verification, coverage, and drift patching"
+
+[dependencies]
+base64.workspace = true
+bitflags.workspace = true
+bytes.workspace = true
+flate2.workspace = true
+form_urlencoded.workspace = true
+http.workspace = true
+indexmap.workspace = true
+json-patch.workspace = true
+jsonschema.workspace = true
+miette.workspace = true
+percent-encoding.workspace = true
+saphyr-parser.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+similar.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+proptest.workspace = true

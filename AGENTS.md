@@ -33,7 +33,7 @@
 
 ## 2. 環境・ツールチェーンの前提（隠れ前提の排除）
 
-- **Rust Toolchain**: **1.85.0 以上**（Rust Edition `2024`）。`jsonschema = "0.64.0"` と `hyper-util = "0.1.21"` が MSRV 1.85.0 を要求する。
+- **Rust Toolchain**: **1.88.0 以上**（Rust Edition `2024`）。`if let ... && let ...`（let chains, Rust 1.88 で安定化）を使用しているため MSRV は 1.88.0。依存側も `jsonschema = "0.64.0"` / `hyper-util = "0.1.21"` が 1.85.0 以上、`criterion = "0.8.2"` が 1.86 以上を要求する。
 - **使用禁止クレート**:
   - `serde_yaml`（`RUSTSEC-2024-0449` 対象・非保守のため禁止）
   - `openssl-sys`, `native-tls`, `ring`, `aws-lc-sys`（C 依存回避のため禁止）

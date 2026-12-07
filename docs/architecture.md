@@ -35,6 +35,7 @@ specwatch/
 │   │       │   ├── mod.rs            # Spec (IRルート), load_spec()
 │   │       │   ├── version.rs        # OasVersion
 │   │       │   ├── resolve.rs        # 非スキーマ $ref 解決
+│   │       │   ├── refs.rs           # スキーマ $ref の文書ルート基準への正規化 ($id / $anchor)
 │   │       │   ├── normalize.rs      # 3.0 -> 2020-12 正規化, Request/Response ビュー
 │   │       │   ├── model.rs          # Operation, Parameter, RequestBody, Responses, MediaRange
 │   │       │   ├── media.rs          # MediaRange マッチング
@@ -106,13 +107,13 @@ specwatch/
 ```toml
 [workspace]
 members = ["crates/specwatch-core", "crates/specwatch"]
-resolver = "2"
+resolver = "3"  # MSRV-aware: lockfile picks versions compatible with `rust-version`
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace.dependencies]
 # --- core (同期・純粋・C依存ゼロ) ---

@@ -1,0 +1,60 @@
+[workspace]
+members = ["crates/specwatch-core", "crates/specwatch"]
+resolver = "3"  # MSRV-aware: lockfile picks versions compatible with `rust-version`
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.88"
+repository = "https://github.com/uni-bit/specwatch"
+
+[workspace.dependencies]
+# --- core (同期・純粋・C依存ゼロ) ---
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+saphyr-parser = "0.3.4"
+jsonschema = { version = "0.64.0", default-features = false }
+http = "1"
+bytes = "1"
+indexmap = "2"
+thiserror = "2"
+miette = "7.6.0"
+form_urlencoded = "1"
+percent-encoding = "2"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+base64 = "0.22"
+# W3 (infer / patch)
+bitflags = "2"
+similar = "2"
+json-patch = { version = "5.0.0", default-features = false }
+
+# --- bin (CLI・非同期I/O) ---
+clap = { version = "4.6.10", features = ["derive", "env", "wrap_help"] }
+clap_complete = "4"
+pin-project-lite = "0.2"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "signal", "macros", "process", "time", "sync", "io-util"] }
+http-body = "1"
+hyper = { version = "1.13.0", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1.21", features = ["tokio", "server-graceful", "client-legacy", "http1"] }
+http-body-util = "0.1"
+tokio-util = { version = "0.7", features = ["rt"] }
+flume = "0.11"
+anstream = "0.6"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# --- dev ---
+proptest = "1.11.0"
+insta = { version = "1", features = ["json", "yaml"] }
+assert_cmd = "2"
+predicates = "3"
+tempfile = "3"
+# W3-04 で追加。C 依存を引き込むため dev 専用例外として扱う（criterion -> alloca が C コンパイラを要求する）
+# criterion = "0.8.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+# 重要: panic = "unwind" を維持（検証ワーカーで catch_unwind するため abort 禁止）
