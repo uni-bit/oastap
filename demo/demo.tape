@@ -25,7 +25,7 @@ Type "specwatch patch --spec examples/drift-demo/openapi.yaml examples/drift-dem
 Enter
 Sleep 4s
 
-Type "# 3. Apply the patch and re-verify"
+Type "# 3. Fail CI if spec drift remains (--check)"
 Enter
 Sleep 500ms
 

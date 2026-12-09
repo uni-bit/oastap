@@ -7,6 +7,8 @@ readme = "../../README.md"
 rust-version.workspace = true
 repository.workspace = true
 description = "OpenAPI 3.1 native contract verification proxy and traffic-driven spec patch generator CLI"
+keywords = ["openapi", "contract-testing", "proxy", "har", "cli"]
+categories = ["command-line-utilities", "development-tools::testing", "web-programming::http-server"]
 
 [dependencies]
 anstream.workspace = true

@@ -9,8 +9,9 @@
 | ワークフロー | トリガ | 実行内容 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | `push` / `pull_request` | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --locked`（`ubuntu-latest`, `macos-latest`, `windows-latest`）、MSRV ジョブ（Rust `1.88.0` で `cargo check`）、`cargo deny check` |
+| `.github/workflows/release.yml` | `pull_request` / SemVer タグ `push` | `cargo-dist`（`v0.34.0`）によるリリース計画検証（PR 時 `dist plan`）および 5 ターゲットのバイナリ・アーカイブ・shell/PowerShell インストーラ・SHA-256 チェックサムのビルドと GitHub Release 作成（タグ push 時） |
 
-リリース、crates.io 公開、週次監査、デモ再生成のワークフローは未設定です。上の CI が成功しても、配布物や署名の検証を意味しません。
+crates.io 公開、週次監査、デモ再生成のワークフローは未設定です。また、初回タグ push による実際のバイナリ配布まではリリース物・署名の検証は完了していません。
 
 ---
 

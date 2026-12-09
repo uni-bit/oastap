@@ -7,6 +7,8 @@ readme = "../../README.md"
 rust-version.workspace = true
 repository.workspace = true
 description = "Synchronous core engine for OpenAPI 3.0/3.1 contract verification, coverage, and drift patching"
+keywords = ["openapi", "json-schema", "contract-testing", "har", "yaml"]
+categories = ["development-tools::testing", "web-programming", "parser-implementations"]
 
 [dependencies]
 base64.workspace = true
