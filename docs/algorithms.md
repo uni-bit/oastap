@@ -7,7 +7,7 @@
 ## 1. YAML/JSON パースと `SpanIndex` (`source::yaml`, `source::span`)
 
 ### 1.1 `saphyr-parser` イベント変換と位置換算
-- `saphyr-parser 0.3.4` を用い、YAML と JSON の双方を単一パーサーで処理する（YAML 1.2 は JSON の上位互換）。
+- `saphyr-parser 0.4.1` を用い、YAML と JSON の双方を単一パーサーで処理する（YAML 1.2 は JSON の上位互換）。
 - **文字→バイトオフセット変換（最重要の罠対策）**: `saphyr_parser::Marker::index()` が UTF-8 バイトオフセットではなく文字（`char`）インデックスである場合に備え、入力 `&str` から事前に `char_to_byte: Vec<usize>` を構築（または W1-01s スパイクで実測検証）し、すべての `Span { start, end }` を **UTF-8 バイトオフセット** に統一する。
 - **複数ドキュメント扱い**: ドキュメント数 `0` は `SourceError::EmptyDocument`、ドキュメント数 `2 以上` は `SourceError::MultipleDocuments`（いずれも `exit 3`）。
 

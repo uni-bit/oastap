@@ -119,7 +119,7 @@ rust-version = "1.88"
 # --- core (同期・純粋・C依存ゼロ) ---
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-saphyr-parser = "0.3.4"
+saphyr-parser = "0.4.1"
 jsonschema = { version = "0.64.0", default-features = false }
 http = "1"
 bytes = "1"
@@ -129,9 +129,9 @@ miette = "7.6.0"
 form_urlencoded = "1"
 percent-encoding = "2"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-base64 = "0.22"
+base64 = "0.23"
 bitflags = "2"
-similar = "2"
+similar = "3"
 json-patch = "5.0.0"
 
 # --- bin (CLI・非同期I/O) ---
@@ -144,8 +144,8 @@ http-body = "1"
 http-body-util = "0.1"
 pin-project-lite = "0.2"
 tokio-util = { version = "0.7", features = ["rt"] }
-flume = "0.11"
-anstream = "0.6"
+flume = "0.12"
+anstream = "1.0"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

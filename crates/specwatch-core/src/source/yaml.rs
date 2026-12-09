@@ -1,4 +1,4 @@
-//! YAML 1.2 Core Schema and JSON parser built on `saphyr-parser 0.3.4`.
+//! YAML 1.2 Core Schema and JSON parser built on `saphyr-parser 0.4.1`.
 //!
 //! Enforces:
 //! - Single-document input (0 or >=2 documents rejected with `SourceError`).
