@@ -11,7 +11,7 @@
 | `.github/workflows/ci.yml` | `push` / `pull_request` | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --locked`（`ubuntu-latest`, `macos-latest`, `windows-latest`）、MSRV ジョブ（Rust `1.88.0` で `cargo check`）、`cargo deny check` |
 | `.github/workflows/release.yml` | `pull_request` / SemVer タグ `push` | `cargo-dist`（`v0.34.0`）によるリリース計画検証（PR 時 `dist plan`）および 5 ターゲットのバイナリ・アーカイブ・shell/PowerShell インストーラ・SHA-256 チェックサムのビルドと GitHub Release 作成（タグ push 時） |
 
-crates.io 公開、週次監査、デモ再生成のワークフローは未設定です。また、初回タグ push による実際のバイナリ配布まではリリース物・署名の検証は完了していません。
+crates.io 公開、週次監査、デモ再生成のワークフローは未設定です。バイナリ配布物は GitHub Releases（`v0.1.0` 以降）で SHA-256 チェックサム付きで公開されますが、コード署名は未設定です。
 
 ---
 

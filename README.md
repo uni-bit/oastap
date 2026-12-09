@@ -1,6 +1,7 @@
 # specwatch
 
 [![CI](https://github.com/uni-bit/specwatch/actions/workflows/ci.yml/badge.svg)](https://github.com/uni-bit/specwatch/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/uni-bit/specwatch)](https://github.com/uni-bit/specwatch/releases/latest)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![MSRV: 1.88](https://img.shields.io/badge/MSRV-1.88%2B-orange.svg)](rust-toolchain.toml)
 
@@ -73,9 +74,23 @@ specwatch patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drif
 
 ## Installation
 
-> **Requires:** Rust 1.88+ (Edition 2024). Prebuilt binaries and crates.io releases are not published yet—install from source below.
+Prebuilt binaries for Linux (`x86_64` / `aarch64` musl), macOS (`aarch64` / `x86_64`), and Windows (`x86_64`) are published on [GitHub Releases](https://github.com/uni-bit/specwatch/releases).
 
-### From a local checkout
+### Prebuilt binary (recommended)
+
+**macOS / Linux:**
+
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/uni-bit/specwatch/releases/latest/download/specwatch-installer.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/uni-bit/specwatch/releases/latest/download/specwatch-installer.ps1 | iex"
+```
+
+### From source (Rust 1.88+, Edition 2024)
 
 ```bash
 git clone https://github.com/uni-bit/specwatch.git
@@ -84,7 +99,7 @@ cargo install --locked --path crates/specwatch
 specwatch --version
 ```
 
-### From a pinned commit SHA (recommended for CI)
+Or install a pinned commit SHA (recommended for CI):
 
 ```bash
 cargo install --locked \
