@@ -1,5 +1,6 @@
 //! Clap CLI argument definitions and strict size/duration value parsers (`docs/cli-spec.md`).
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -8,6 +9,10 @@ use clap_complete::Shell;
 use specwatch_core::infer::{DriftKind, NullableStyle};
 use specwatch_core::report::FailOnLevel;
 use specwatch_core::spec::ExternalRefPolicy;
+
+const MAX_WORKERS: usize = 256;
+const MAX_QUEUE_CAPACITY: usize = 1_048_576;
+const MAX_PENDING_EXCHANGES: usize = 16_777_216;
 
 /// Root CLI command structure.
 #[derive(Debug, Parser)]
@@ -40,6 +45,16 @@ impl Cli {
             Command::Coverage(a) => a.common.verbose,
             Command::Patch(a) => a.verbose,
             Command::Explain(_) | Command::Completions(_) => 0,
+        }
+    }
+
+    pub fn color_when(&self) -> ColorWhen {
+        match &self.command {
+            Command::Verify(a) => a.common.color,
+            Command::Proxy(a) => a.common.color,
+            Command::Coverage(a) => a.common.color,
+            Command::Patch(a) => a.color,
+            Command::Explain(_) | Command::Completions(_) => ColorWhen::Auto,
         }
     }
 }
@@ -280,20 +295,20 @@ pub struct ProxyArgs {
     #[arg(long = "upstream-timeout", default_value = "60s", value_parser = parse_duration)]
     pub upstream_timeout: Duration,
 
-    /// Verification worker threads (default: min(available_parallelism, 4)).
-    #[arg(long = "workers", value_parser = parse_positive_usize)]
+    /// Verification worker threads (1..=256; default: min(available_parallelism, 4)).
+    #[arg(long = "workers", value_parser = parse_workers)]
     pub workers: Option<usize>,
 
-    /// Verification queue capacity (default: 1024).
-    #[arg(long = "queue-capacity", default_value_t = 1024, value_parser = parse_positive_usize)]
+    /// Verification queue capacity (1..=1048576; default: 1024).
+    #[arg(long = "queue-capacity", default_value_t = 1024, value_parser = parse_queue_capacity)]
     pub queue_capacity: usize,
 
     /// Total body capture memory budget (default: 256MiB).
     #[arg(long = "capture-budget", default_value = "256MiB", value_parser = parse_byte_size)]
     pub capture_budget: u64,
 
-    /// Maximum pending exchanges before dropping (default: 65536).
-    #[arg(long = "max-pending", default_value_t = 65536, value_parser = parse_positive_usize)]
+    /// Maximum pending exchanges before dropping (1..=16777216; default: 65536).
+    #[arg(long = "max-pending", default_value_t = 65536, value_parser = parse_max_pending)]
     pub max_pending: usize,
 
     /// Graceful shutdown drain timeout (default: 10s).
@@ -339,14 +354,18 @@ pub struct ProxyArgs {
 
 impl ProxyArgs {
     /// Parses `--upstream` into its `host[:port]` authority, enforcing the MVP constraint
-    /// `http://host[:port]` without path, query, or fragment.
+    /// `http://host[:port]` without path, query, or fragment (case-insensitive scheme and an
+    /// optional single trailing `/` are accepted).
     pub fn upstream_authority(&self) -> Result<http::uri::Authority, String> {
-        let Some(rest) = self.upstream.strip_prefix("http://") else {
+        let trimmed = self.upstream.trim();
+        if trimmed.len() < 7 || !trimmed[..7].eq_ignore_ascii_case("http://") {
             return Err(format!(
                 "`--upstream` must use `http://` scheme (TLS upstream is not supported in MVP): `{}`",
                 self.upstream
             ));
-        };
+        }
+        let rest = &trimmed[7..];
+        let rest = rest.strip_suffix('/').unwrap_or(rest);
         if rest.is_empty() || rest.contains('/') || rest.contains('?') || rest.contains('#') {
             return Err(format!(
                 "`--upstream` must be `http://host[:port]` with no path, query, or fragment: `{}`",
@@ -359,18 +378,46 @@ impl ProxyArgs {
                 self.upstream
             ));
         }
-        rest.parse()
-            .map_err(|err| format!("invalid `--upstream` authority `{rest}`: {err}"))
+        let authority: http::uri::Authority = rest
+            .parse()
+            .map_err(|err| format!("invalid `--upstream` authority `{rest}`: {err}"))?;
+        if let Some(port_part) = extract_port_str(rest)
+            && (port_part.is_empty() || port_part.parse::<u16>().is_err())
+        {
+            return Err(format!(
+                "invalid `--upstream` port `{port_part}` (expected 0..=65535): `{}`",
+                self.upstream
+            ));
+        }
+        Ok(authority)
     }
 
-    /// Parses `--listen` as a socket address (e.g. `127.0.0.1:0`).
-    pub fn listen_addr(&self) -> Result<std::net::SocketAddr, String> {
-        self.listen.trim().parse().map_err(|err| {
-            format!(
-                "invalid `--listen` address `{}` (expected IP:PORT): {err}",
-                self.listen
-            )
-        })
+    /// Parses `--listen` as a socket address (e.g. `127.0.0.1:0` or `localhost:8787`).
+    pub fn listen_addr(&self) -> Result<SocketAddr, String> {
+        let trimmed = self.listen.trim();
+        if let Ok(addr) = trimmed.parse::<SocketAddr>() {
+            return Ok(addr);
+        }
+        if let Some((host, port_str)) = trimmed.rsplit_once(':')
+            && host.eq_ignore_ascii_case("localhost")
+            && let Ok(port) = port_str.parse::<u16>()
+        {
+            return Ok(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
+        }
+        Err(format!(
+            "invalid `--listen` address `{}` (expected IP:PORT or localhost:PORT)",
+            self.listen
+        ))
+    }
+}
+
+/// Extracts the raw port substring after the host delimiter (handling bracketed IPv6 literals).
+fn extract_port_str(authority: &str) -> Option<&str> {
+    if let Some(rest) = authority.strip_prefix('[') {
+        let close = rest.find(']')?;
+        rest[close + 1..].strip_prefix(':')
+    } else {
+        authority.split_once(':').map(|(_, port)| port)
     }
 }
 
@@ -426,6 +473,14 @@ pub struct PatchArgs {
     #[arg(long = "base-path", env = "SPECWATCH_BASE_PATH")]
     pub base_path: Option<String>,
 
+    /// Report format accepted for common-option parity (stdout remains the patch body).
+    #[arg(short = 'f', long = "format", value_enum, default_value_t = OutputFormat::Terminal)]
+    pub format: OutputFormat,
+
+    /// Write additional report files (`FMT=PATH`, e.g. `json=report.json`).
+    #[arg(long = "report", value_parser = parse_report_target)]
+    pub reports: Vec<ReportTarget>,
+
     /// Patch output format.
     #[arg(long = "patch-format", value_enum, default_value_t = PatchFormat::Diff)]
     pub patch_format: PatchFormat,
@@ -458,13 +513,25 @@ pub struct PatchArgs {
     #[arg(long = "infer-required")]
     pub infer_required: bool,
 
+    /// Ignore rules matching exact code or trailing `*` prefix (e.g. `SW-RES-*`).
+    #[arg(long = "ignore-rule")]
+    pub ignore_rules: Vec<String>,
+
     /// Skip requests whose path starts with this prefix (repeatable).
     #[arg(long = "skip-path")]
     pub skip_paths: Vec<String>,
 
+    /// Enforce JSON Schema `format` keywords as assertions.
+    #[arg(long = "validate-formats")]
+    pub validate_formats: bool,
+
     /// Maximum captured body size per HTTP message (default: 1MiB).
     #[arg(long = "max-body-size", default_value = "1MiB", value_parser = parse_byte_size)]
     pub max_body_size: u64,
+
+    /// Maximum schema validation errors reported per message body (1..=1000).
+    #[arg(long = "max-errors-per-body", default_value_t = 20, value_parser = parse_max_errors)]
+    pub max_errors_per_body: usize,
 
     /// External `$ref` policy (`error` or `skip`).
     #[arg(long = "external-refs", value_enum, default_value_t = CliExternalRefs::Error)]
@@ -642,6 +709,26 @@ fn parse_positive_usize(raw: &str) -> Result<usize, String> {
     Ok(val)
 }
 
+fn parse_bounded_usize(raw: &str, flag: &str, max: usize) -> Result<usize, String> {
+    let val = parse_positive_usize(raw)?;
+    if val > max {
+        return Err(format!("`{flag}` must be in 1..={max}, got {val}"));
+    }
+    Ok(val)
+}
+
+fn parse_workers(raw: &str) -> Result<usize, String> {
+    parse_bounded_usize(raw, "--workers", MAX_WORKERS)
+}
+
+fn parse_queue_capacity(raw: &str) -> Result<usize, String> {
+    parse_bounded_usize(raw, "--queue-capacity", MAX_QUEUE_CAPACITY)
+}
+
+fn parse_max_pending(raw: &str) -> Result<usize, String> {
+    parse_bounded_usize(raw, "--max-pending", MAX_PENDING_EXCHANGES)
+}
+
 fn parse_max_errors(raw: &str) -> Result<usize, String> {
     let val: usize = raw
         .trim()
@@ -697,5 +784,44 @@ mod tests {
         assert!(parse_duration("0s").is_err());
         assert!(parse_duration("10").is_err());
         assert!(parse_duration("5d").is_err());
+    }
+
+    #[test]
+    fn validates_upstream_authority_and_listen_addr() {
+        let parse_proxy = |upstream: &str, listen: &str| {
+            let cli = Cli::try_parse_from([
+                "specwatch",
+                "proxy",
+                "--spec",
+                "openapi.yaml",
+                "--upstream",
+                upstream,
+                "--listen",
+                listen,
+            ])
+            .unwrap();
+            let Command::Proxy(args) = cli.command else {
+                unreachable!();
+            };
+            args
+        };
+
+        let ok = parse_proxy("HTTP://localhost:3000/", "localhost:8787");
+        assert_eq!(ok.upstream_authority().unwrap().as_str(), "localhost:3000");
+        assert_eq!(
+            ok.listen_addr().unwrap(),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8787)
+        );
+
+        let bad_port = parse_proxy("http://localhost:65536", "127.0.0.1:0");
+        assert!(bad_port.upstream_authority().is_err());
+
+        let with_path = parse_proxy("http://localhost:3000/api", "127.0.0.1:0");
+        assert!(with_path.upstream_authority().is_err());
+
+        assert!(parse_workers("0").is_err());
+        assert!(parse_workers("257").is_err());
+        assert_eq!(parse_workers("4").unwrap(), 4);
+        assert!(parse_queue_capacity("2000000").is_err());
     }
 }

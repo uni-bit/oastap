@@ -62,6 +62,8 @@ COMMANDS:
 | `--color <WHEN>` | `NO_COLOR` | `auto` | `auto` / `always` / `never`（`NO_COLOR` 非空時は `never`） |
 | `-q, --quiet` / `-v...` | `SPECWATCH_LOG` | — | ログ詳細度（`-q` で警告抑制、`-v` で全 Finding 展開＋info ログ） |
 
+出力ファイル（`--report`、`--har-out`、`--ready-file`、`--patch-out`）が仕様書・入力 HAR・他の出力と重複する場合は、書き込み前に `exit 2`。シンボリックリンクやハードリンクによる別名も、同じファイルを指していれば拒否する。
+
 > **注1 (`--fail-on` 既定値)**: `verify` と `proxy` は `error`、`coverage` は `never`、`patch` は `--fail-on` を受け付けない（`patch` は `--check` 指定時のみドリフト有無で exit 1 / 0）。
 
 ---
@@ -103,6 +105,7 @@ specwatch proxy --spec <SPEC> --upstream <URL> [COMMON_ARGS] [OPTIONS] [-- <CMD>
 - `--patch-out <PATH>`: 停止時に推論パッチを書き出す。
 - `--patch-format <FMT>`: `proxy --patch-out` 時の形式（`diff` / `json-patch`）。省略時は拡張子が `.json` なら `json-patch`、それ以外は `diff`（YAML外科編集不可時は `json-patch` へフォールバック）。
 - `--export-env <NAME>`: `-- <CMD>` 実行時にプロキシ実 URL を設定する環境変数名（複数可、既定 `SPECWATCH_PROXY_URL`）。
+- `-- <CMD>` の子プロセスは、`specwatch` の標準入力がパイプやリダイレクトならそれを継承し、端末なら空入力（null）で起動する。子の標準出力は `specwatch` の標準エラーへ送る（標準出力はレポート専用）。子は Unix では独立したプロセスグループ、Windows では Job Object に入れ、`specwatch` 側から停止するときは孫プロセスごと終了させる。
 
 ### 4.3 `specwatch patch`
 

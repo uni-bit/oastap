@@ -95,6 +95,6 @@ W1-01 (骨格+CI+dist空打ち) & W1-01s (Day 1 スパイク)
 
 ## 6. ベンチマーク計測仕様 (`bench/e2e.sh`)
 
-- **マイクロベンチ (`criterion`)**: `router_match` (1,000 テンプレート), `validate_small_json`, `infer_join`, `TeeBody` ポーリング。
-- **E2E レイテンシ比較**: `examples/bench-upstream` に対し `oha -z 30s -c 64` を「直結」と「`specwatch proxy` 経由」で比較。目標: ループバック HTTP/1.1 keep-alive 10,000 rps で **追加 P99 レイテンシ `< 1 ms`**。
+- **マイクロベンチ (`criterion`)**: `router_match` (1,000 テンプレート), `validate_small_json`, `infer_join`, `decode_body_gzip`（`TeeBody` は bin クレート側にあり、コアのマイクロベンチ対象外）。
+- **E2E レイテンシ比較**: `./bench/e2e.sh` で `examples/drift-demo` の直結とプロキシ経由を固定 10,000 req/s、64 接続、30 秒 × 3 ペアで比較。順番を交互にし、各ペアの p99 差と中央値を記録する。`STRICT=1` は全ペアで追加 p99 `< 1 ms` を要求する。
 - musl の標準アロケータはマルチスレッド性能が低いため、ベンチマークは gnu ターゲットで計測し条件を README に明記する。

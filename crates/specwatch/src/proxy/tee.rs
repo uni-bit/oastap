@@ -5,16 +5,18 @@
 //! - a non-blocking budget `try_acquire` ([`CaptureBudget::try_grow`]),
 //! - a non-blocking `oneshot::Sender::send` once the body finishes.
 //!
-//! No validation, queue waits, locks, or copies happen here. Chunk concatenation is deferred to
-//! the `assemble` task via [`CapturedPart::into_body`].
+//! No validation, queue waits, locks, or copies happen here. Chunk concatenation and exact-sized
+//! copying are deferred to the `assemble` task via [`CapturedPart::into_body`].
 
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, ready};
 
 use bytes::{Bytes, BytesMut};
 use http_body::{Body, Frame, SizeHint};
 use specwatch_core::traffic::{CapturedBody, TruncateReason};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 use super::budget::{BudgetLease, CaptureBudget};
 
@@ -52,23 +54,24 @@ impl CapturedPart {
         }
     }
 
-    /// Converts into a [`CapturedBody`] (concatenating chunks off the response path) and the lease
-    /// that must be kept alive until verification completes.
+    /// Converts into a [`CapturedBody`] (copying into an exact-sized buffer off the response path
+    /// so retained memory matches [`CaptureBudget`] accounting) and the lease that must be kept
+    /// alive until verification completes.
     #[must_use]
     pub fn into_body(self) -> (CapturedBody, BudgetLease) {
         let body = match self.result {
-            CaptureResult::Complete(chunks) => match chunks.len() {
-                0 => CapturedBody::Empty,
-                1 => CapturedBody::Complete(chunks.into_iter().next().unwrap_or_default()),
-                _ => {
-                    let total = chunks.iter().map(Bytes::len).sum();
+            CaptureResult::Complete(chunks) => {
+                let total: usize = chunks.iter().map(Bytes::len).sum();
+                if total == 0 {
+                    CapturedBody::Empty
+                } else {
                     let mut buf = BytesMut::with_capacity(total);
                     for chunk in chunks {
                         buf.extend_from_slice(&chunk);
                     }
                     CapturedBody::Complete(buf.freeze())
                 }
-            },
+            }
             CaptureResult::Truncated { reason, seen } => CapturedBody::Truncated { reason, seen },
             CaptureResult::Aborted => CapturedBody::Aborted,
         };
@@ -130,17 +133,59 @@ impl Capture {
     }
 }
 
+/// Signals request body completion and distinguishes a downstream read error from an
+/// upstream failure that simply drops the request body without polling it.
+#[derive(Debug, Default)]
+pub(super) struct UploadState {
+    finished: Notify,
+    read_failed: AtomicBool,
+}
+
+impl UploadState {
+    pub(super) async fn wait(&self) {
+        self.finished.notified().await;
+    }
+
+    pub(super) fn read_failed(&self) -> bool {
+        self.read_failed.load(Ordering::Acquire)
+    }
+}
+
 /// Body wrapper that forwards frames unchanged while recording them.
 #[derive(Debug)]
 pub struct TeeBody<B: Body<Data = Bytes> + Unpin> {
     inner: B,
     capture: Option<Capture>,
+    on_done: Option<Arc<UploadState>>,
 }
 
 impl<B: Body<Data = Bytes> + Unpin> TeeBody<B> {
     /// Wraps `inner` and returns the receiver that yields the captured body once it completes,
     /// errors, or is dropped.
     pub fn new(inner: B, limits: CaptureLimits) -> (Self, oneshot::Receiver<CapturedPart>) {
+        Self::new_inner(inner, limits, None)
+    }
+
+    /// Wraps `inner` like [`Self::new`] and notifies `on_done` as soon as the body finishes
+    /// streaming (or immediately if `inner.is_end_stream()` is already `true`).
+    pub(super) fn new_with_notify(
+        inner: B,
+        limits: CaptureLimits,
+        on_done: Arc<UploadState>,
+    ) -> (Self, oneshot::Receiver<CapturedPart>) {
+        Self::new_inner(inner, limits, Some(on_done))
+    }
+
+    fn new_inner(
+        inner: B,
+        limits: CaptureLimits,
+        mut on_done: Option<Arc<UploadState>>,
+    ) -> (Self, oneshot::Receiver<CapturedPart>) {
+        if inner.is_end_stream()
+            && let Some(notify) = on_done.take()
+        {
+            notify.finished.notify_one();
+        }
         let (tx, rx) = oneshot::channel();
         let body = Self {
             inner,
@@ -152,21 +197,42 @@ impl<B: Body<Data = Bytes> + Unpin> TeeBody<B> {
                 lease: BudgetLease::default(),
                 tx,
             }),
+            on_done,
         };
         (body, rx)
     }
 
     /// Wraps `inner` without recording anything (exchange dropped under `--max-pending`).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const fn passthrough(inner: B) -> Self {
         Self {
             inner,
             capture: None,
+            on_done: None,
+        }
+    }
+
+    /// Wraps `inner` without recording anything while still notifying `on_done` when the body ends.
+    pub(super) fn passthrough_with_notify(inner: B, on_done: Arc<UploadState>) -> Self {
+        let on_done = if inner.is_end_stream() {
+            on_done.finished.notify_one();
+            None
+        } else {
+            Some(on_done)
+        };
+        Self {
+            inner,
+            capture: None,
+            on_done,
         }
     }
 
     fn finish(&mut self, completed: bool) {
         if let Some(capture) = self.capture.take() {
             capture.finish(completed);
+        }
+        if let Some(notify) = self.on_done.take() {
+            notify.finished.notify_one();
         }
     }
 }
@@ -193,7 +259,12 @@ impl<B: Body<Data = Bytes> + Unpin> Body for TeeBody<B> {
                     this.finish(true);
                 }
             }
-            Some(Err(_)) => this.finish(false),
+            Some(Err(_)) => {
+                if let Some(upload) = &this.on_done {
+                    upload.read_failed.store(true, Ordering::Release);
+                }
+                this.finish(false);
+            }
             None => this.finish(true),
         }
         Poll::Ready(polled)
@@ -210,9 +281,9 @@ impl<B: Body<Data = Bytes> + Unpin> Body for TeeBody<B> {
 
 impl<B: Body<Data = Bytes> + Unpin> Drop for TeeBody<B> {
     fn drop(&mut self) {
-        // AGENTS.md trap #5: a body dropped without ever being polled (e.g. an empty body) is
-        // `Complete` when the inner body reports end-of-stream, otherwise `Aborted`.
-        if self.capture.is_some() {
+        // A body dropped without ever being polled (e.g. an empty body) is `Complete` when the
+        // inner body reports end-of-stream, otherwise `Aborted`.
+        if self.capture.is_some() || self.on_done.is_some() {
             let completed = self.inner.is_end_stream();
             self.finish(completed);
         }
@@ -283,6 +354,37 @@ mod tests {
         drop(tee);
         let (body, _lease) = rx.await.unwrap().into_body();
         assert_eq!(body, CapturedBody::Aborted);
+    }
+
+    #[tokio::test]
+    async fn distinguishes_client_body_read_failure_from_an_unpolled_drop() {
+        struct BrokenBody;
+        impl Body for BrokenBody {
+            type Data = Bytes;
+            type Error = std::io::Error;
+
+            fn poll_frame(
+                self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+            ) -> Poll<Option<Result<Frame<Bytes>, std::io::Error>>> {
+                Poll::Ready(Some(Err(std::io::ErrorKind::UnexpectedEof.into())))
+            }
+        }
+
+        let failed = Arc::new(UploadState::default());
+        let (tee, rx) = TeeBody::new_with_notify(BrokenBody, limits(1024, 4096), failed.clone());
+        assert!(tee.collect().await.is_err());
+        failed.wait().await;
+        assert!(failed.read_failed());
+        assert_eq!(rx.await.unwrap().into_body().0, CapturedBody::Aborted);
+
+        let unpolled = Arc::new(UploadState::default());
+        drop(TeeBody::passthrough_with_notify(
+            BrokenBody,
+            unpolled.clone(),
+        ));
+        unpolled.wait().await;
+        assert!(!unpolled.read_failed());
     }
 
     #[tokio::test]

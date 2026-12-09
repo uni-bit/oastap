@@ -130,6 +130,10 @@ struct HarContent {
     /// Playwright `recordHar` external body file reference when `content: 'attach'`.
     #[serde(rename = "_file")]
     external_file: Option<String>,
+    /// Set by `specwatch proxy --har-out` when `text` contains raw wire bytes that still need
+    /// `Content-Encoding` decompression.
+    #[serde(rename = "_specwatchWireBody")]
+    wire_body: Option<bool>,
 }
 
 /// Reads and parses a HAR 1.2 file from disk.
@@ -326,8 +330,9 @@ fn build_response_record(
         .map(|h| (h.name.to_ascii_lowercase(), h.value))
         .collect();
 
-    // HAR `content.text` without `encoding` is already HTTP-decoded; base64 text is treated as
-    // the bytes on the wire, still subject to `Content-Encoding`.
+    // Per HAR 1.2, `content.text` (even when base64-encoded for JSON transport) is already
+    // HTTP-decoded unless marked as raw wire bytes (`_specwatchWireBody`) or visibly carrying
+    // compressed wire bytes matching the `Content-Encoding` header.
     let mut content_decoded = true;
     let body = match res.content {
         None if res.body_size == Some(0) => CapturedBody::Empty,
@@ -365,9 +370,16 @@ fn build_response_record(
                     .as_deref()
                     .is_some_and(|enc| enc.eq_ignore_ascii_case("base64"))
                 {
-                    content_decoded = false;
                     match base64::engine::general_purpose::STANDARD.decode(text.trim()) {
-                        Ok(decoded) => capture_bytes(decoded, max_body_size),
+                        Ok(decoded) => {
+                            if content.wire_body == Some(true)
+                                || (has_gzip_encoding(&headers)
+                                    && decoded.starts_with(&[0x1f, 0x8b]))
+                            {
+                                content_decoded = false;
+                            }
+                            capture_bytes(decoded, max_body_size)
+                        }
                         Err(err) => {
                             issues.push(HarIssue::InvalidBase64Body(err.to_string()));
                             CapturedBody::Empty
@@ -393,6 +405,17 @@ fn build_response_record(
         body,
         content_decoded,
     })
+}
+
+fn has_gzip_encoding(headers: &[(String, String)]) -> bool {
+    headers
+        .iter()
+        .filter(|(k, _)| k == "content-encoding")
+        .flat_map(|(_, v)| v.split(','))
+        .any(|c| {
+            let trimmed = c.trim();
+            trimmed.eq_ignore_ascii_case("gzip") || trimmed.eq_ignore_ascii_case("x-gzip")
+        })
 }
 
 fn capture_bytes(bytes: Vec<u8>, max_body_size: u64) -> CapturedBody {
@@ -430,6 +453,11 @@ fn extract_path_and_query(raw_url: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+
     use super::*;
 
     #[test]
@@ -480,5 +508,77 @@ mod tests {
             res.exchanges[1].har_issues,
             vec![HarIssue::ExternalFileReference("abc.json".to_owned())]
         );
+    }
+
+    #[test]
+    fn base64_decoded_text_is_not_re_decompressed_while_gzip_wire_bytes_are() {
+        let plain_b64 = base64::engine::general_purpose::STANDARD.encode(br#"{"id":1}"#);
+        let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
+        gz.write_all(br#"{"id":2}"#).unwrap();
+        let gz_bytes = gz.finish().unwrap();
+        let gz_b64 = base64::engine::general_purpose::STANDARD.encode(&gz_bytes);
+
+        let har = format!(
+            r#"{{
+                "log": {{
+                    "version": "1.2",
+                    "entries": [
+                        {{
+                            "request": {{ "method": "GET", "url": "http://localhost/plain", "headers": [] }},
+                            "response": {{
+                                "status": 200,
+                                "headers": [
+                                    {{ "name": "Content-Type", "value": "application/json" }},
+                                    {{ "name": "Content-Encoding", "value": "gzip" }}
+                                ],
+                                "content": {{
+                                    "size": 8,
+                                    "mimeType": "application/json",
+                                    "text": "{plain_b64}",
+                                    "encoding": "base64"
+                                }}
+                            }}
+                        }},
+                        {{
+                            "request": {{ "method": "GET", "url": "http://localhost/wire", "headers": [] }},
+                            "response": {{
+                                "status": 200,
+                                "headers": [
+                                    {{ "name": "Content-Type", "value": "application/json" }},
+                                    {{ "name": "Content-Encoding", "value": "gzip" }}
+                                ],
+                                "content": {{
+                                    "size": {gz_len},
+                                    "mimeType": "application/json",
+                                    "text": "{gz_b64}",
+                                    "encoding": "base64"
+                                }}
+                            }}
+                        }}
+                    ]
+                }}
+            }}"#,
+            gz_len = gz_bytes.len()
+        );
+
+        let mut seq = 0;
+        let parsed = read_har_reader(
+            har.as_bytes(),
+            "b64.har",
+            0,
+            &mut seq,
+            &HarReadOptions::default(),
+        )
+        .unwrap();
+        assert_eq!(parsed.exchanges.len(), 2);
+        let plain_res = parsed.exchanges[0].response.as_ref().unwrap();
+        assert!(plain_res.content_decoded);
+        assert_eq!(
+            plain_res.body,
+            CapturedBody::Complete(Bytes::from_static(br#"{"id":1}"#))
+        );
+        let wire_res = parsed.exchanges[1].response.as_ref().unwrap();
+        assert!(!wire_res.content_decoded);
+        assert_eq!(wire_res.body, CapturedBody::Complete(Bytes::from(gz_bytes)));
     }
 }

@@ -16,6 +16,7 @@ use specwatch_core::spec::{LoadOptions, Spec, read_spec_file};
 use specwatch_core::traffic::{HarReadOptions, read_har_file, read_har_reader};
 
 use crate::cli::{CommonArgs, OutputFormat, VerifyArgs};
+use crate::cmd::paths::validate_paths;
 use crate::exit::ExitStatus;
 use crate::term::{render_spec_error, resolve_color_choice, write_terminal_report};
 
@@ -50,6 +51,18 @@ pub fn run_har_verification(
     let stdin_count = har_files.iter().filter(|f| f.as_str() == "-").count();
     if stdin_count > 1 {
         eprintln!("error: `-` (stdin) may only be specified once");
+        return ExitStatus::Usage;
+    }
+
+    if let Err(msg) = validate_paths(
+        &common.spec,
+        har_files,
+        common
+            .reports
+            .iter()
+            .map(|r| ("--report", r.path.as_path())),
+    ) {
+        eprintln!("error: {msg}");
         return ExitStatus::Usage;
     }
 

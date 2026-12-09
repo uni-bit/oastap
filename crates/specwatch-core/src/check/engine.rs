@@ -144,6 +144,26 @@ impl Engine {
             return outcome;
         }
 
+        // A proxy-generated failure did not produce an upstream exchange to validate or count
+        // toward coverage. Report it even when the request path is not in the spec.
+        if matches!(ex.origin, ExchangeOrigin::Proxy { .. }) && ex.response.is_none() {
+            outcome.findings.push(self.make_finding(
+                RuleId::ProxyUpstreamError,
+                None,
+                format!(
+                    "upstream failed to return a response for {} {}",
+                    ex.request.method, ex.request.path_and_query
+                ),
+                &ex_ref,
+                None,
+                MessagePart::ResponseStatus,
+                None,
+                None,
+                Map::new(),
+            ));
+            return outcome;
+        }
+
         // 1. Route resolution.
         let route_outcome = self.spec.router.match_request(
             &ex.request.method,
@@ -754,22 +774,6 @@ impl Engine {
         outcome: &mut CheckOutcome,
     ) {
         let Some(resp) = &ex.response else {
-            if matches!(ex.origin, ExchangeOrigin::Proxy { .. }) {
-                outcome.findings.push(self.make_finding(
-                    RuleId::ProxyUpstreamError,
-                    None,
-                    format!(
-                        "upstream failed to return a response for {} {}",
-                        op.method, op.template.raw
-                    ),
-                    ex_ref,
-                    Some(op_ref),
-                    MessagePart::ResponseStatus,
-                    None,
-                    Some(op.pointer.clone()),
-                    Map::new(),
-                ));
-            }
             return;
         };
 

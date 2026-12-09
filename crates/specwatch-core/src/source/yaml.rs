@@ -62,6 +62,35 @@ pub fn parse_yaml_or_json(
     builder.parse_stream(&mut parser)
 }
 
+/// The scanner consumes trailing whitespace and comments before recording the end of a
+/// quoted scalar. Narrow that span to the token so surgical edits leave its suffix intact.
+fn quoted_scalar_span(src: &str, span: Span, style: ScalarStyle) -> Span {
+    let quote = match style {
+        ScalarStyle::SingleQuoted => b'\'',
+        ScalarStyle::DoubleQuoted => b'"',
+        _ => return span,
+    };
+    let raw = &src.as_bytes()[span.start..span.end];
+    if raw.first() != Some(&quote) {
+        return span;
+    }
+    let mut i = 1;
+    while let Some(&b) = raw.get(i) {
+        if quote == b'"' && b == b'\\' {
+            i += 2;
+        } else if b == quote {
+            if quote == b'\'' && raw.get(i + 1) == Some(&quote) {
+                i += 2;
+            } else {
+                return Span::new(span.start, span.start + i + 1);
+            }
+        } else {
+            i += 1;
+        }
+    }
+    span
+}
+
 #[derive(Debug, Clone)]
 enum RawNode {
     Scalar {
@@ -268,6 +297,7 @@ impl<'a> TreeBuilder<'a> {
 
         match ev {
             Event::Scalar(raw, style, anchor_id, tag) => {
+                let span = quoted_scalar_span(self.src, span, style);
                 let merge_key = style == ScalarStyle::Plain && tag.is_none() && raw == "<<";
                 let (value, raw_key) = resolve_scalar(&raw, style, tag.as_deref(), span)?;
                 let node = RawNode::Scalar {

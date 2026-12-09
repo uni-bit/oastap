@@ -6,16 +6,18 @@ mod term;
 
 use std::process::ExitCode;
 
+use anstream::ColorChoice;
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
-use crate::cli::{Cli, Command};
+use crate::cli::{Cli, ColorWhen, Command};
+use crate::term::resolve_color_choice;
 
 fn main() -> ExitCode {
     install_panic_hook();
 
     let cli = Cli::parse();
-    init_tracing(cli.quiet_level(), cli.verbose_level());
+    init_tracing(cli.quiet_level(), cli.verbose_level(), cli.color_when());
 
     let status = match cli.command {
         Command::Verify(args) => cmd::verify::run(args),
@@ -40,7 +42,7 @@ fn install_panic_hook() {
     }));
 }
 
-fn init_tracing(quiet: bool, verbose: u8) {
+fn init_tracing(quiet: bool, verbose: u8, color: ColorWhen) {
     let default_filter = if quiet {
         "error"
     } else {
@@ -52,11 +54,18 @@ fn init_tracing(quiet: bool, verbose: u8) {
         }
     };
 
+    let ansi = match resolve_color_choice(color) {
+        ColorChoice::Never => false,
+        ColorChoice::Always | ColorChoice::AlwaysAnsi => true,
+        ColorChoice::Auto => anstream::AutoStream::choice(&std::io::stderr()) != ColorChoice::Never,
+    };
+
     let filter =
         EnvFilter::try_from_env("SPECWATCH_LOG").unwrap_or_else(|_| EnvFilter::new(default_filter));
 
     let _ = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
+        .with_ansi(ansi)
         .with_env_filter(filter)
         .with_target(false)
         .try_init();

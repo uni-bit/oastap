@@ -69,7 +69,11 @@ pub fn edit_yaml(
     let planner = Planner {
         text,
         spans: &source.spans,
-        newline: if text.contains("\r\n") { "\r\n" } else { "\n" },
+        newline: match text.find(['\r', '\n']) {
+            Some(i) if text[i..].starts_with("\r\n") => "\r\n",
+            Some(i) if text.as_bytes()[i] == b'\r' => "\r",
+            _ => "\n",
+        },
     };
     let mut edits = Vec::with_capacity(ops.len());
     for (order, op) in ops.iter().enumerate() {
@@ -224,7 +228,7 @@ impl Planner<'_> {
     }
 
     fn line_start(&self, pos: usize) -> usize {
-        self.text[..pos].rfind('\n').map_or(0, |i| i + 1)
+        self.text[..pos].rfind(['\n', '\r']).map_or(0, |i| i + 1)
     }
 
     /// Offset just past the newline that ends the line holding the last non-blank byte before
@@ -235,9 +239,17 @@ impl Planner<'_> {
         while p > 0 && matches!(bytes[p - 1], b' ' | b'\t' | b'\r' | b'\n') {
             p -= 1;
         }
-        self.text[p..]
-            .find('\n')
-            .map_or(self.text.len(), |i| p + i + 1)
+        match self.text[p..].find(['\r', '\n']) {
+            Some(i) => {
+                let at = p + i;
+                at + if self.text[at..].starts_with("\r\n") {
+                    2
+                } else {
+                    1
+                }
+            }
+            None => self.text.len(),
+        }
     }
 
     fn plan_insert(
@@ -264,6 +276,7 @@ impl Planner<'_> {
             .min_by_key(|k| k.start)
             .ok_or_else(|| unsupported(path, "parent mapping has no keys"))?;
         let indent = self.text[self.line_start(first_key.start)..first_key.start]
+            .trim_start_matches('\u{feff}')
             .chars()
             .count();
         let end = self
@@ -271,7 +284,7 @@ impl Planner<'_> {
             .ok_or_else(|| unsupported(path, "cannot locate end of parent mapping"))?;
         let at = self.line_end_after(end);
         let mut text = emit_block_entry(key, value, indent, self.newline);
-        if at == self.text.len() && !self.text.is_empty() && !self.text.ends_with('\n') {
+        if at == self.text.len() && !self.text.is_empty() && !self.text.ends_with(['\r', '\n']) {
             // The last line has no newline: start the entry on a new line and keep the file
             // without a final newline (several insertions at the end each do the same).
             text.insert_str(0, self.newline);
@@ -302,7 +315,7 @@ impl Planner<'_> {
         }
         self.ensure_block_context(path)?;
         let raw = &self.text[info.value_span.start..info.value_span.end];
-        if raw.starts_with(['|', '>', '!', '&', '*']) || raw.contains('\n') {
+        if raw.starts_with(['|', '>', '!', '&', '*']) || raw.contains(['\r', '\n']) {
             return Err(unsupported(
                 path,
                 "block, tagged, anchored, or multi-line scalar",
@@ -370,7 +383,7 @@ impl Planner<'_> {
         let end = self.line_end_after(end);
         // Removing the last line of a file without a final newline: also remove the newline
         // before it, so the result still ends without one.
-        let start = if end == self.text.len() && !self.text.ends_with('\n') && start > 0 {
+        let start = if end == self.text.len() && !self.text.ends_with(['\r', '\n']) && start > 0 {
             self.text[..start]
                 .strip_suffix(self.newline)
                 .or_else(|| self.text[..start].strip_suffix('\n'))

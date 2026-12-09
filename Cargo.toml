@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/specwatch-core", "crates/specwatch"]
+members = ["crates/specwatch-core", "crates/specwatch", "examples/drift-demo"]
 resolver = "3"  # MSRV-aware: lockfile picks versions compatible with `rust-version`
 
 [workspace.package]
@@ -50,8 +50,8 @@ insta = { version = "1", features = ["json", "yaml"] }
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
-# W3-04 で追加。C 依存を引き込むため dev 専用例外として扱う（criterion -> alloca が C コンパイラを要求する）
-# criterion = "0.8.2"
+# Dev-only exception to the zero-C-dependency rule: criterion -> alloca needs a C compiler.
+criterion = "0.8.2"
 
 [profile.release]
 lto = "thin"

@@ -12,7 +12,8 @@ MVP では以下を実装しません。これらを含む OpenAPI 仕様書・�
 | --- | --- | --- |
 | **参照解決** | 外部ファイル `$ref`（`./common.yaml#/...`）、HTTP/HTTPS URL `$ref` | 既定 `--external-refs error` で exit 3。`--external-refs skip` 指定時は該当スキーマを Any 扱いとし `SW-SPEC-UNSUPPORTED` (warning) を出力 |
 | **ボディ形式** | `multipart/form-data`, `application/x-www-form-urlencoded`, XML, Protobuf, バイナリのボディ検証 | JSON（`application/json` および `+json` 接尾辞）のみ検証。対象外メディアタイプはボディスキーマ検証を行わず `SW-SPEC-UNSUPPORTED` (info) を出力 |
-| **TLS / HTTP2** | 上流 `https://` 接続（TLS クライアント）、HTTPS MITM プロキシ（CA 自動生成）、HTTP/2 / h2c、WebSocket / Upgrade | `--upstream https://...` は exit 2 で拒否。Upgrade リクエストには `501 Not Implemented` を返し warning を出力 |
+| **TLS / HTTP2 / 特殊メソッド** | 上流 `https://` 接続（TLS クライアント）、HTTPS MITM プロキシ（CA 自動生成）、HTTP/2 / h2c、WebSocket / Upgrade、`CONNECT` トンネリング | `--upstream https://...` は exit 2 で拒否。Upgrade および `CONNECT` リクエストには `501 Not Implemented` を返し warning を出力 |
+| **HTTP 細部制約** | HTTP `Trailer` ヘッダの中継・検証、HTTP 1xx 中間応答の個別検証、`304 Not Modified` の条件付きボディ省略特例 | `Trailer` は RFC 9110 §7.6.1 に従い hop-by-hop として除去。1xx / 304 等の特殊応答は通常ステータス照合に従う |
 | **パラメータ様式** | `deepObject`, `matrix`, `label`, `spaceDelimited`, `pipeDelimited` スタイル、1 セグメント内複数パラメータ（`/files/{name}.{ext}`）、Cookie 値スキーマ検証 | 検出時は該当パラメータの検証をスキップし `SW-SPEC-UNSUPPORTED` (info) を出力 |
 | **OpenAPI 拡張機能** | `callbacks`, `webhooks`, `securitySchemes` の認証検証、OpenAPI 3.2+ | `3.2+` や `2.0 (Swagger)` は exit 3 (`UnsupportedVersion`)。`callbacks`/`webhooks`/`security` は検証対象外 |
 | **カバレッジ詳細** | フィールド（プロパティ）単位の仕様カバレッジ | MVP はオペレーション単位およびステータスコード単位のみ |

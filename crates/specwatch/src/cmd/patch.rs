@@ -5,14 +5,18 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::Value;
+use specwatch_core::aggregate::{Aggregate, FinishOptions};
 use specwatch_core::check::{CheckOptions, Engine};
 use specwatch_core::infer::{DriftOptions, DriftReport, ShapeStore, diff, raw_document};
 use specwatch_core::patch::{PatchOp, apply, edit_yaml, to_json_patch, unified_diff};
+use specwatch_core::report::{FailOnLevel, InputKind};
 use specwatch_core::source::{LoadLimits, NamedArcSource};
 use specwatch_core::spec::{LoadOptions, Spec, read_spec_file};
 use specwatch_core::traffic::{HarReadOptions, read_har_file, read_har_reader};
 
 use crate::cli::{PatchArgs, PatchFormat};
+use crate::cmd::paths::validate_paths;
+use crate::cmd::verify::write_file_report;
 use crate::exit::ExitStatus;
 use crate::term::{render_spec_error, resolve_color_choice};
 
@@ -23,12 +27,20 @@ pub fn run(args: PatchArgs) -> ExitStatus {
         eprintln!("error: `-` (stdin) may only be specified once");
         return ExitStatus::Usage;
     }
+    if let Err(msg) = validate_paths(
+        &args.spec,
+        &args.har_files,
+        args.reports.iter().map(|r| ("--report", r.path.as_path())),
+    ) {
+        eprintln!("error: {msg}");
+        return ExitStatus::Usage;
+    }
 
     let load_opts = LoadOptions {
         base_path: args.base_path.clone(),
         external_refs: args.external_refs.into(),
         lenient_spec: args.lenient_spec,
-        validate_formats: false,
+        validate_formats: args.validate_formats,
     };
     let text: Arc<str> = match read_spec_file(&args.spec, LoadLimits::default().max_bytes) {
         Ok(text) => Arc::from(text),
@@ -45,6 +57,14 @@ pub fn run(args: PatchArgs) -> ExitStatus {
             return ExitStatus::Spec;
         }
     };
+    if !args.quiet {
+        for warning in &spec.warnings {
+            eprintln!(
+                "specwatch: warning [SW-SPEC-UNSUPPORTED]: {}",
+                warning.message
+            );
+        }
+    }
     let raw = match raw_document(&spec) {
         Ok(v) => v,
         Err(err) => {
@@ -53,8 +73,8 @@ pub fn run(args: PatchArgs) -> ExitStatus {
         }
     };
 
-    let store = match observe_har_files(&spec, &args) {
-        Ok(s) => s,
+    let (store, aggregate) = match observe_har_files(&spec, &args) {
+        Ok(res) => res,
         Err(status) => return status,
     };
 
@@ -65,17 +85,17 @@ pub fn run(args: PatchArgs) -> ExitStatus {
         max_new_properties: args.max_new_properties,
         infer_required: args.infer_required,
     };
-    let report = diff(&spec, &raw, &store, &opts);
+    let drift = diff(&spec, &raw, &store, &opts);
     if !args.quiet {
-        report_skipped(&report);
+        report_skipped(&drift);
     }
 
     let name = display_name(&args.spec);
-    let output = render(&spec, &raw, &report.ops, args.patch_format, &name);
+    let output = render(&spec, &raw, &drift.ops, args.patch_format, &name);
 
-    if args.write && !report.ops.is_empty() {
-        let patched = match patched_text(&spec, &raw, &report.ops) {
-            Ok(text) => text,
+    let patched_for_write = if args.write && !drift.ops.is_empty() {
+        match patched_text(&spec, &raw, &drift.ops) {
+            Ok(patched) => Some(patched),
             Err(reason) => {
                 eprintln!(
                     "error: `--write` cannot rewrite `{name}` without losing formatting ({reason}); \
@@ -83,7 +103,58 @@ pub fn run(args: PatchArgs) -> ExitStatus {
                 );
                 return ExitStatus::Input;
             }
-        };
+        }
+    } else {
+        None
+    };
+
+    if !args.reports.is_empty() {
+        let report = aggregate.finish(
+            &spec,
+            &FinishOptions {
+                input_kind: InputKind::Har,
+                input_files: args.har_files.clone(),
+                fail_on: FailOnLevel::Never,
+                min_coverage: None,
+                min_response_coverage: None,
+                ignore_rules: args.ignore_rules.clone(),
+                child_exit_code: None,
+                patch: Some(drift.to_report_patch()),
+            },
+        );
+        for target in &args.reports {
+            if let Err(err) = write_file_report(
+                &report,
+                &spec,
+                target.format,
+                &target.path,
+                args.verbose > 0,
+                false,
+            ) {
+                eprintln!(
+                    "output error: failed to write report to `{}`: {err}",
+                    target.path.display()
+                );
+                return ExitStatus::Input;
+            }
+        }
+    }
+
+    if let Some(patched) = patched_for_write {
+        // Guard against concurrent edits between initial load and atomic replacement.
+        match std::fs::read_to_string(&args.spec) {
+            Ok(current) if current != *text => {
+                eprintln!(
+                    "error: `{name}` changed on disk while running `specwatch patch`; refusing to overwrite"
+                );
+                return ExitStatus::Input;
+            }
+            Err(err) => {
+                eprintln!("output error: failed to re-check `{name}` before writing: {err}");
+                return ExitStatus::Input;
+            }
+            Ok(_) => {}
+        }
         if let Err(err) = write_atomic(&args.spec, &patched) {
             eprintln!("output error: failed to write `{name}`: {err}");
             return ExitStatus::Input;
@@ -91,7 +162,7 @@ pub fn run(args: PatchArgs) -> ExitStatus {
         if !args.quiet {
             eprintln!(
                 "specwatch: applied {} patch operation(s) to {name}",
-                report.ops.len()
+                drift.ops.len()
             );
         }
     }
@@ -106,14 +177,17 @@ pub fn run(args: PatchArgs) -> ExitStatus {
         return ExitStatus::Input;
     }
 
-    if args.check && !report.ops.is_empty() {
+    if args.check && !drift.ops.is_empty() {
         ExitStatus::Failed
     } else {
         ExitStatus::Ok
     }
 }
 
-fn observe_har_files(spec: &Arc<Spec>, args: &PatchArgs) -> Result<ShapeStore, ExitStatus> {
+fn observe_har_files(
+    spec: &Arc<Spec>,
+    args: &PatchArgs,
+) -> Result<(ShapeStore, Aggregate), ExitStatus> {
     let har_opts = HarReadOptions {
         base_urls: args.base_urls.clone(),
         include_preflight: args.include_preflight,
@@ -125,10 +199,12 @@ fn observe_har_files(spec: &Arc<Spec>, args: &PatchArgs) -> Result<ShapeStore, E
         CheckOptions {
             skip_paths: args.skip_paths.clone(),
             max_body_size: args.max_body_size,
-            ..CheckOptions::default()
+            max_errors_per_body: args.max_errors_per_body,
+            downgrade_negative_tests: true,
         },
     );
     let mut store = ShapeStore::new();
+    let mut aggregate = Aggregate::new();
     let mut next_seq = 0u64;
     for (idx, file_arg) in args.har_files.iter().enumerate() {
         let file_idx = u16::try_from(idx).unwrap_or(u16::MAX);
@@ -142,13 +218,28 @@ fn observe_har_files(spec: &Arc<Spec>, args: &PatchArgs) -> Result<ShapeStore, E
             eprintln!("input error: {err}");
             ExitStatus::Input
         })?;
+        aggregate.record_pre_skipped(har.skipped_entries);
         for exchange in &har.exchanges {
-            if let Some(obs) = engine.check(exchange).observed_response_json {
-                store.record(&obs);
+            let outcome = engine.check(exchange);
+            if !args.quiet {
+                for finding in &outcome.findings {
+                    if finding.rule == specwatch_core::check::RuleId::HarEntryIncomplete {
+                        eprintln!(
+                            "specwatch: warning [SW-HAR-ENTRY-INCOMPLETE] #{}: {}",
+                            finding.exchange.seq, finding.message
+                        );
+                    }
+                }
+            }
+            if let Some(obs) = &outcome.observed_response_json {
+                store.record(obs);
+            }
+            if !args.reports.is_empty() {
+                aggregate.absorb(outcome, false);
             }
         }
     }
-    Ok(store)
+    Ok((store, aggregate))
 }
 
 /// Prints skipped drift locations to stderr (P5: nothing is dropped silently).
@@ -167,8 +258,28 @@ pub(crate) fn display_name(path: &Path) -> String {
     path.display().to_string().replace('\\', "/")
 }
 
+/// Distinguishes genuine JSON specifications from flow-style YAML files whose root starts with `{`
+/// (e.g. `{openapi: 3.1.0} # comment`), so flow YAML is never rewritten as JSON and stripped of
+/// comments.
 fn is_json_source(spec: &Spec) -> bool {
-    spec.source.text.trim_start().starts_with('{')
+    let ext_is_json = spec
+        .source
+        .path()
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("json"));
+    if ext_is_json {
+        return true;
+    }
+    let ext_is_yaml = spec
+        .source
+        .path()
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("yaml") || ext.eq_ignore_ascii_case("yml"));
+    if ext_is_yaml {
+        return false;
+    }
+    let trimmed = spec.source.text.trim_start_matches('\u{feff}').trim_start();
+    trimmed.starts_with('{') && serde_json::from_str::<Value>(trimmed).is_ok()
 }
 
 /// Produces the full patched specification text: a surgical YAML edit, or pretty JSON for JSON

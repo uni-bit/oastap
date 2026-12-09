@@ -1,4 +1,5 @@
-//! YAML Edit equivalence PBT (`docs/roadmap.md` §5-4) and comment-retention snapshot (W3-03).
+//! YAML Edit equivalence PBT (`docs/roadmap.md` §5-4), comment-retention snapshot, and
+//! hand-written independent YAML fixture tests.
 //!
 //! Specs are rendered as block YAML decorated with trailing and full-line comments, drift
 //! patches are inferred from drifting traffic, and the surgical text edit must:
@@ -14,7 +15,8 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 use specwatch_core::infer::{DriftOptions, diff, raw_document};
 use specwatch_core::patch::emit::emit_block_map;
-use specwatch_core::patch::{PatchOp, apply, edit_yaml, unified_diff};
+use specwatch_core::patch::{EditError, PatchOp, apply, edit_yaml, unified_diff};
+use specwatch_core::source::SourceFile;
 use specwatch_core::traffic::Exchange;
 
 /// Renders `doc` as block YAML and sprinkles comments on lines that drift patches never delete
@@ -148,4 +150,107 @@ fn comments_survive_patch_snapshot() {
         }
     }
     insta::assert_snapshot!(unified_diff(COMMENTED_SPEC, &edited, "pets.yaml"));
+}
+
+#[test]
+fn handwritten_yaml_crlf_and_no_trailing_newline() {
+    let yaml = "# header\r\nschema:\r\n  type: 'integer' # inline\r\n  properties:\r\n    id:\r\n      type: integer";
+    let (source, value) = SourceFile::parse("crlf.yaml", yaml).unwrap();
+    let edited = edit_yaml(
+        &source,
+        &value,
+        &[
+            PatchOp::Replace {
+                path: "/schema/type".parse().unwrap(),
+                value: json!(["integer", "null"]),
+            },
+            PatchOp::Add {
+                path: "/schema/properties/tag".parse().unwrap(),
+                value: json!({"type": "string"}),
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        edited,
+        "# header\r\nschema:\r\n  type: [integer, \"null\"] # inline\r\n  properties:\r\n    id:\r\n      type: integer\r\n    tag:\r\n      type: string"
+    );
+}
+
+#[test]
+fn handwritten_yaml_bom_doc_marker_quoted_scalar_and_multibyte() {
+    let yaml = "\u{feff}---\n# 日本語コメント\nschema:\n  description: \"ペット情報\"\n  type: \"string\" # 引用符スカラー\n  properties:\n    name:\n      type: string # 名前\n";
+    let (source, value) = SourceFile::parse("bom.yaml", yaml).unwrap();
+    let edited = edit_yaml(
+        &source,
+        &value,
+        &[
+            PatchOp::Replace {
+                path: "/schema/type".parse().unwrap(),
+                value: json!(["string", "null"]),
+            },
+            PatchOp::Add {
+                path: "/schema/properties/age".parse().unwrap(),
+                value: json!({"type": "integer"}),
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        edited,
+        "\u{feff}---\n# 日本語コメント\nschema:\n  description: \"ペット情報\"\n  type: [string, \"null\"] # 引用符スカラー\n  properties:\n    name:\n      type: string # 名前\n    age:\n      type: integer\n"
+    );
+}
+
+#[test]
+fn handwritten_yaml_anchor_and_merge_key_are_protected() {
+    let yaml = "base: &defaults\n  type: string\nschema:\n  <<: *defaults\n  properties:\n    id:\n      type: integer\n";
+    let (source, value) = SourceFile::parse("merge.yaml", yaml).unwrap();
+    let err = edit_yaml(
+        &source,
+        &value,
+        &[PatchOp::Add {
+            path: "/schema/nullable".parse().unwrap(),
+            value: json!(true),
+        }],
+    )
+    .unwrap_err();
+    assert!(matches!(err, EditError::Unsupported { .. }), "{err:?}");
+}
+
+#[test]
+fn quoted_scalar_edits_keep_comments_after_escaped_quotes() {
+    for scalar in [
+        r#"'it''s # in the value'"#,
+        r#""say \"hello\" # in the value""#,
+    ] {
+        let yaml = format!("name: {scalar}  # preserve this\r\n");
+        let (source, value) = SourceFile::parse("quoted.yaml", yaml.as_str()).unwrap();
+        let edited = edit_yaml(
+            &source,
+            &value,
+            &[PatchOp::Replace {
+                path: "/name".parse().unwrap(),
+                value: json!("new"),
+            }],
+        )
+        .unwrap();
+        assert_eq!(edited, "name: new  # preserve this\r\n");
+    }
+}
+
+#[test]
+fn inserts_at_root_with_bom_and_cr_line_breaks() {
+    let yaml = "\u{feff}first: value\r# comment\r";
+    let (source, value) = SourceFile::parse("cr.yaml", yaml).unwrap();
+    let edited = edit_yaml(
+        &source,
+        &value,
+        &[PatchOp::Add {
+            path: "/second".parse().unwrap(),
+            value: json!(2),
+        }],
+    )
+    .unwrap();
+    assert_eq!(edited, "\u{feff}first: value\rsecond: 2\r# comment\r");
 }

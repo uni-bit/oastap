@@ -25,7 +25,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo};
 use specwatch_core::aggregate::Aggregate;
 use specwatch_core::check::{CheckOptions, CheckOutcome, Engine, RuleId};
 use specwatch_core::spec::{LoadOptions, Spec};
-use specwatch_core::traffic::{Exchange, TruncateReason};
+use specwatch_core::traffic::{CapturedBody, Exchange, TruncateReason};
 use tokio::net::TcpListener;
 use tokio::sync::{Notify, oneshot};
 
@@ -429,6 +429,54 @@ async fn proxied_bodies_and_framing_match_direct_for_content_length_and_chunked(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn verification_distinguishes_bodyless_requests_from_streamed_uploads() {
+    let (upstream, _) = start_upstream().await;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let check = engine_checker(MIB as u64);
+    let proxy = start_proxy(
+        upstream,
+        ProxyOptions::default(),
+        Arc::new(move |exchange| {
+            tx.send((
+                exchange.request.method.clone(),
+                exchange.request.body.clone(),
+            ))
+            .unwrap();
+            check(exchange)
+        }),
+    )
+    .await;
+
+    let http = client();
+    let first = fetch(
+        &http,
+        Method::GET,
+        &proxy.url("/v1/pets"),
+        &[],
+        Bytes::new(),
+    )
+    .await;
+    assert_eq!(first.status, StatusCode::OK);
+    let payload = Bytes::from_static(b"body through the proxy");
+    let posted = fetch(
+        &http,
+        Method::POST,
+        &proxy.url("/v1/echo"),
+        &[("content-type", "application/octet-stream")],
+        payload.clone(),
+    )
+    .await;
+    assert_eq!(posted.body, payload);
+
+    let (_, aggregate) = proxy.finish().await;
+    assert_eq!(aggregate.stats.exchanges_total, 2);
+    assert_eq!(aggregate.stats.dropped, 0);
+    let bodies: std::collections::HashMap<_, _> = rx.try_iter().collect();
+    assert_eq!(bodies[&Method::GET], CapturedBody::Empty);
+    assert_eq!(bodies[&Method::POST], CapturedBody::Complete(payload));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn upstream_down_yields_502_and_upstream_error_finding() {
     // Reserve a port, then close it so connections are refused.
     let dead = {
@@ -439,8 +487,12 @@ async fn upstream_down_yields_502_and_upstream_error_finding() {
     let res = get(&proxy.url("/v1/pets")).await;
     assert_eq!(res.status, StatusCode::BAD_GATEWAY);
     assert!(res.body.starts_with(b"specwatch: upstream error:"));
+    let unknown = get(&proxy.url("/not-in-spec")).await;
+    assert_eq!(unknown.status, StatusCode::BAD_GATEWAY);
     let (_, aggregate) = proxy.finish().await;
-    assert_eq!(findings_of(&aggregate, RuleId::ProxyUpstreamError), 1);
+    assert_eq!(findings_of(&aggregate, RuleId::ProxyUpstreamError), 2);
+    assert_eq!(findings_of(&aggregate, RuleId::RouteUndocumentedPath), 0);
+    assert!(aggregate.coverage.operations.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

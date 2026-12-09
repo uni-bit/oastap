@@ -12,6 +12,10 @@ use crate::pointer::JsonPointer;
 
 const DRAFT_2020_12_DIALECT: &str = "https://json-schema.org/draft/2020-12/schema";
 
+/// Keywords whose values are literal JSON instances rather than subschemas and therefore must not
+/// be rewritten when constructing directional (`readOnly` / `writeOnly`) views.
+const LITERAL_DATA_KEYWORDS: [&str; 5] = ["const", "enum", "default", "example", "examples"];
+
 /// Normalizes all schemas inside `doc` to JSON Schema Draft 2020-12 and validates external `$ref`s.
 ///
 /// # Errors
@@ -42,6 +46,7 @@ pub fn normalize_openapi_document(
 
     let is_v30 = version.is_v30();
     let root_ptr = JsonPointer::root();
+    let mut wrapped_nullable_ptrs = BTreeSet::new();
 
     if let Some(components) = doc.get_mut("components").and_then(Value::as_object_mut) {
         let comp_ptr = root_ptr.push("components");
@@ -54,6 +59,7 @@ pub fn normalize_openapi_document(
                     is_v30,
                     external_refs,
                     warnings,
+                    &mut wrapped_nullable_ptrs,
                 )?;
             }
         }
@@ -69,6 +75,7 @@ pub fn normalize_openapi_document(
                             is_v30,
                             external_refs,
                             warnings,
+                            &mut wrapped_nullable_ptrs,
                         )?;
                     }
                 }
@@ -86,6 +93,7 @@ pub fn normalize_openapi_document(
                     is_v30,
                     external_refs,
                     warnings,
+                    &mut wrapped_nullable_ptrs,
                 )?;
             }
         }
@@ -101,6 +109,7 @@ pub fn normalize_openapi_document(
                     is_v30,
                     external_refs,
                     warnings,
+                    &mut wrapped_nullable_ptrs,
                 )?;
             }
         }
@@ -122,6 +131,7 @@ pub fn normalize_openapi_document(
                 is_v30,
                 external_refs,
                 warnings,
+                &mut wrapped_nullable_ptrs,
             )?;
 
             for method in [
@@ -137,6 +147,7 @@ pub fn normalize_openapi_document(
                     is_v30,
                     external_refs,
                     warnings,
+                    &mut wrapped_nullable_ptrs,
                 )?;
                 if let Some(rb_val) = op_obj.get_mut("requestBody") {
                     normalize_content_container(
@@ -145,6 +156,7 @@ pub fn normalize_openapi_document(
                         is_v30,
                         external_refs,
                         warnings,
+                        &mut wrapped_nullable_ptrs,
                     )?;
                 }
                 if let Some(resps) = op_obj.get_mut("responses").and_then(Value::as_object_mut) {
@@ -159,6 +171,7 @@ pub fn normalize_openapi_document(
                             is_v30,
                             external_refs,
                             warnings,
+                            &mut wrapped_nullable_ptrs,
                         )?;
                     }
                 }
@@ -166,7 +179,61 @@ pub fn normalize_openapi_document(
         }
     }
 
+    if !wrapped_nullable_ptrs.is_empty() {
+        rewrite_refs_into_wrapped(doc, &wrapped_nullable_ptrs);
+    }
+
     Ok(())
+}
+
+/// Rewrites local `$ref`s whose targets sit strictly inside a schema wrapped by OpenAPI 3.0
+/// `nullable: true` (`{anyOf: [original, {type: "null"}]}`), inserting `/anyOf/0` after every
+/// wrapped ancestor so deep pointers remain resolvable.
+fn rewrite_refs_into_wrapped(node: &mut Value, wrapped: &BTreeSet<JsonPointer>) {
+    match node {
+        Value::Array(arr) => {
+            for item in arr {
+                rewrite_refs_into_wrapped(item, wrapped);
+            }
+        }
+        Value::Object(obj) => {
+            if let Some(ref_val) = obj.get_mut("$ref")
+                && let Some(ref_str) = ref_val.as_str()
+                && let Some(target_ptr) = parse_local_ref(ref_str)
+                && let Some(rewritten) = remap_wrapped_pointer(&target_ptr, wrapped)
+            {
+                *ref_val = Value::String(format!("#{rewritten}"));
+            }
+            for (key, val) in obj.iter_mut() {
+                if !LITERAL_DATA_KEYWORDS.contains(&key.as_str()) {
+                    rewrite_refs_into_wrapped(val, wrapped);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn remap_wrapped_pointer(
+    target: &JsonPointer,
+    wrapped: &BTreeSet<JsonPointer>,
+) -> Option<JsonPointer> {
+    let tokens = target.tokens();
+    let mut prefix = JsonPointer::root();
+    let mut out_tokens = Vec::with_capacity(tokens.len());
+    let mut changed = false;
+
+    for (idx, token) in tokens.iter().enumerate() {
+        prefix = prefix.push(token);
+        out_tokens.push(token.clone());
+        if idx + 1 < tokens.len() && wrapped.contains(&prefix) {
+            out_tokens.push("anyOf".to_owned());
+            out_tokens.push("0".to_owned());
+            changed = true;
+        }
+    }
+
+    changed.then(|| JsonPointer::from_tokens(out_tokens))
 }
 
 fn normalize_parameter_list(
@@ -175,6 +242,7 @@ fn normalize_parameter_list(
     is_v30: bool,
     external_refs: ExternalRefPolicy,
     warnings: &mut Vec<SpecWarning>,
+    wrapped_nullable_ptrs: &mut BTreeSet<JsonPointer>,
 ) -> Result<(), SpecError> {
     let Some(arr) = params_val.and_then(Value::as_array_mut) else {
         return Ok(());
@@ -188,9 +256,17 @@ fn normalize_parameter_list(
                 is_v30,
                 external_refs,
                 warnings,
+                wrapped_nullable_ptrs,
             )?;
         }
-        normalize_content_container(param, &item_ptr, is_v30, external_refs, warnings)?;
+        normalize_content_container(
+            param,
+            &item_ptr,
+            is_v30,
+            external_refs,
+            warnings,
+            wrapped_nullable_ptrs,
+        )?;
     }
     Ok(())
 }
@@ -201,8 +277,16 @@ fn normalize_response_schemas(
     is_v30: bool,
     external_refs: ExternalRefPolicy,
     warnings: &mut Vec<SpecWarning>,
+    wrapped_nullable_ptrs: &mut BTreeSet<JsonPointer>,
 ) -> Result<(), SpecError> {
-    normalize_content_container(resp_val, ptr, is_v30, external_refs, warnings)?;
+    normalize_content_container(
+        resp_val,
+        ptr,
+        is_v30,
+        external_refs,
+        warnings,
+        wrapped_nullable_ptrs,
+    )?;
     if let Some(headers) = resp_val.get_mut("headers").and_then(Value::as_object_mut) {
         let headers_ptr = ptr.push("headers");
         for (name, header_val) in headers.iter_mut() {
@@ -213,6 +297,7 @@ fn normalize_response_schemas(
                     is_v30,
                     external_refs,
                     warnings,
+                    wrapped_nullable_ptrs,
                 )?;
             }
         }
@@ -226,6 +311,7 @@ fn normalize_content_container(
     is_v30: bool,
     external_refs: ExternalRefPolicy,
     warnings: &mut Vec<SpecWarning>,
+    wrapped_nullable_ptrs: &mut BTreeSet<JsonPointer>,
 ) -> Result<(), SpecError> {
     let Some(content) = container.get_mut("content").and_then(Value::as_object_mut) else {
         return Ok(());
@@ -239,6 +325,7 @@ fn normalize_content_container(
                 is_v30,
                 external_refs,
                 warnings,
+                wrapped_nullable_ptrs,
             )?;
         }
     }
@@ -251,6 +338,7 @@ fn normalize_schema_node(
     is_v30: bool,
     external_refs: ExternalRefPolicy,
     warnings: &mut Vec<SpecWarning>,
+    wrapped_nullable_ptrs: &mut BTreeSet<JsonPointer>,
 ) -> Result<(), SpecError> {
     let Some(obj) = node.as_object_mut() else {
         return Ok(());
@@ -309,6 +397,7 @@ fn normalize_schema_node(
                 is_v30,
                 external_refs,
                 warnings,
+                wrapped_nullable_ptrs,
             )?;
         }
     }
@@ -324,6 +413,7 @@ fn normalize_schema_node(
                 is_v30,
                 external_refs,
                 warnings,
+                wrapped_nullable_ptrs,
             )?;
         }
     }
@@ -339,6 +429,7 @@ fn normalize_schema_node(
                 is_v30,
                 external_refs,
                 warnings,
+                wrapped_nullable_ptrs,
             )?;
         }
     }
@@ -352,6 +443,7 @@ fn normalize_schema_node(
                     is_v30,
                     external_refs,
                     warnings,
+                    wrapped_nullable_ptrs,
                 )?;
             }
         }
@@ -370,7 +462,14 @@ fn normalize_schema_node(
         "unevaluatedItems",
     ] {
         if let Some(sub_val) = obj.get_mut(sub_key) {
-            normalize_schema_node(sub_val, &ptr.push(sub_key), is_v30, external_refs, warnings)?;
+            normalize_schema_node(
+                sub_val,
+                &ptr.push(sub_key),
+                is_v30,
+                external_refs,
+                warnings,
+                wrapped_nullable_ptrs,
+            )?;
         }
     }
 
@@ -384,6 +483,7 @@ fn normalize_schema_node(
                     is_v30,
                     external_refs,
                     warnings,
+                    wrapped_nullable_ptrs,
                 )?;
             }
         }
@@ -418,16 +518,18 @@ fn normalize_schema_node(
         }
     }
 
-    if obj.remove("nullable") == Some(Value::Bool(true)) {
-        apply_v30_nullable(node);
+    if obj.remove("nullable") == Some(Value::Bool(true)) && apply_v30_nullable(node) {
+        wrapped_nullable_ptrs.insert(ptr.clone());
     }
 
     Ok(())
 }
 
-fn apply_v30_nullable(node: &mut Value) {
+/// Applies OpenAPI 3.0 `nullable: true` normalization, returning `true` when `node` was wrapped
+/// inside `{"anyOf": [original, {"type": "null"}]}`.
+fn apply_v30_nullable(node: &mut Value) -> bool {
     let Some(obj) = node.as_object_mut() else {
-        return;
+        return false;
     };
 
     // `type` and `enum` are independent constraints: when both exist, *both* must admit `null`,
@@ -459,7 +561,7 @@ fn apply_v30_nullable(node: &mut Value) {
     }
 
     if handled {
-        return;
+        return false;
     }
 
     let original = std::mem::replace(node, Value::Null);
@@ -469,6 +571,7 @@ fn apply_v30_nullable(node: &mut Value) {
             { "type": "null" }
         ]
     });
+    true
 }
 
 /// Builds `(request_doc, response_doc)` views from the normalized base document.
@@ -505,8 +608,10 @@ fn strip_directional_required(root: &Value, node: &mut Value, flag_keyword: &str
             }
 
             if let Value::Object(obj) = node {
-                for val in obj.values_mut() {
-                    strip_directional_required(root, val, flag_keyword);
+                for (key, val) in obj.iter_mut() {
+                    if !LITERAL_DATA_KEYWORDS.contains(&key.as_str()) {
+                        strip_directional_required(root, val, flag_keyword);
+                    }
                 }
             }
         }
@@ -698,7 +803,6 @@ mod tests {
         );
     }
 
-    /// CR-010: invalid 3.0 boolean keywords are rejected instead of being silently dropped.
     #[test]
     fn rejects_non_boolean_v30_keywords() {
         for (keyword, value) in [
@@ -754,6 +858,53 @@ mod tests {
     }
 
     #[test]
+    fn v30_nullable_wrap_preserves_deep_refs() {
+        let mut doc = json!({
+            "openapi": "3.0.3",
+            "info": { "title": "Test", "version": "1.0" },
+            "components": {
+                "schemas": {
+                    "Container": {
+                        "nullable": true,
+                        "properties": {
+                            "child": { "type": "string" }
+                        }
+                    },
+                    "DirectRef": {
+                        "$ref": "#/components/schemas/Container"
+                    },
+                    "DeepRef": {
+                        "$ref": "#/components/schemas/Container/properties/child"
+                    }
+                }
+            }
+        });
+
+        let mut warnings = Vec::new();
+        normalize_openapi_document(
+            &mut doc,
+            OasVersion::V30 { patch: 3 },
+            ExternalRefPolicy::Error,
+            &mut warnings,
+        )
+        .expect("normalization succeeds");
+
+        assert_eq!(
+            doc["components"]["schemas"]["DirectRef"]["$ref"],
+            json!("#/components/schemas/Container")
+        );
+        let rewritten = doc["components"]["schemas"]["DeepRef"]["$ref"]
+            .as_str()
+            .expect("deep ref string");
+        assert_eq!(
+            rewritten,
+            "#/components/schemas/Container/anyOf/0/properties/child"
+        );
+        let target_ptr = parse_local_ref(rewritten).expect("valid local ref");
+        assert_eq!(target_ptr.resolve(&doc), Some(&json!({ "type": "string" })));
+    }
+
+    #[test]
     fn builds_directional_views_for_readonly_and_writeonly() {
         let doc = json!({
             "openapi": "3.1.0",
@@ -784,8 +935,32 @@ mod tests {
         assert!(res_user["properties"].get("password").is_some());
     }
 
-    /// CR-011: `required` inherited through an `allOf` `$ref` is removed for a flagged property
-    /// by inlining a filtered copy into this usage point; the shared definition is unchanged.
+    #[test]
+    fn directional_views_do_not_mutate_const_values() {
+        let literal = json!({
+            "required": ["id", "secret"],
+            "properties": {
+                "id": { "type": "integer", "readOnly": true },
+                "secret": { "type": "string", "writeOnly": true }
+            }
+        });
+        let doc = json!({
+            "openapi": "3.1.0",
+            "components": {
+                "schemas": {
+                    "Meta": {
+                        "type": "object",
+                        "const": literal.clone()
+                    }
+                }
+            }
+        });
+
+        let (req_doc, res_doc) = build_directional_views(&doc);
+        assert_eq!(req_doc["components"]["schemas"]["Meta"]["const"], literal);
+        assert_eq!(res_doc["components"]["schemas"]["Meta"]["const"], literal);
+    }
+
     #[test]
     fn directional_views_inline_referenced_required_per_usage_point() {
         let doc = json!({
@@ -817,8 +992,6 @@ mod tests {
         );
     }
 
-    /// CR-011: a 3.1 property `{$ref: S, writeOnly: true}` is flagged by its own annotation,
-    /// and a `$ref` with siblings is rewritten as `allOf` when its target needs filtering.
     #[test]
     fn directional_views_honor_annotations_beside_refs() {
         let doc = json!({

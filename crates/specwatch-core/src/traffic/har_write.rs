@@ -56,6 +56,7 @@ impl<W: Write> HarWriter<W> {
             out,
             "{{\"log\":{{\"version\":\"1.2\",\"creator\":{creator},\"entries\":["
         )?;
+        out.flush()?;
         Ok(Self {
             out,
             base_url: base_url.trim_end_matches('/').to_owned(),
@@ -90,6 +91,15 @@ impl<W: Write> HarWriter<W> {
         Ok(())
     }
 
+    /// Flushes the underlying writer so committed entries survive abnormal process termination.
+    ///
+    /// # Errors
+    ///
+    /// Returns any I/O error raised while flushing.
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.out.flush()
+    }
+
     /// Closes the `entries` array and the document, flushes, and returns the inner writer.
     ///
     /// # Errors
@@ -99,6 +109,18 @@ impl<W: Write> HarWriter<W> {
         self.out.write_all(b"\n]}}\n")?;
         self.out.flush()?;
         Ok(self.out)
+    }
+
+    fn is_redacted(&self, name: &str) -> bool {
+        self.redact.iter().any(|r| r.eq_ignore_ascii_case(name))
+    }
+
+    fn derived_header<'a>(&self, name: &str, value: Option<&'a str>) -> &'a str {
+        match value {
+            Some(v) if !v.is_empty() && self.is_redacted(name) => REDACTED,
+            Some(v) => v,
+            None => "",
+        }
     }
 
     fn entry_value(&self, ex: &Exchange, timing: HarEntryTiming) -> Value {
@@ -127,7 +149,7 @@ impl<W: Write> HarWriter<W> {
         request.insert("headers".to_owned(), self.headers_value(&req.headers));
         request.insert("queryString".to_owned(), Value::Array(query));
         if !matches!(req.body, CapturedBody::Empty) {
-            let mime = req.first_header("content-type").unwrap_or("");
+            let mime = self.derived_header("content-type", req.first_header("content-type"));
             let mut post = Map::new();
             post.insert("mimeType".to_owned(), json!(mime));
             match &req.body {
@@ -155,7 +177,8 @@ impl<W: Write> HarWriter<W> {
 
         let response = match &ex.response {
             Some(res) => {
-                let mime = res.first_header("content-type").unwrap_or("");
+                let mime = self.derived_header("content-type", res.first_header("content-type"));
+                let redirect_url = self.derived_header("location", res.first_header("location"));
                 let mut content = Map::new();
                 content.insert("size".to_owned(), json!(body_size(&res.body).max(0)));
                 content.insert("mimeType".to_owned(), json!(mime));
@@ -165,7 +188,8 @@ impl<W: Write> HarWriter<W> {
                         // HAR readers treat plain `text` as already HTTP-decoded, so bytes that
                         // still carry a `Content-Encoding` are always written as base64 (the
                         // bytes on the wire) to keep the round trip lossless.
-                        let plain_text = if res.content_decoded || !has_content_coding(res) {
+                        let wire_encoded = !res.content_decoded && has_content_coding(res);
+                        let plain_text = if !wire_encoded {
                             std::str::from_utf8(bytes).ok()
                         } else {
                             None
@@ -178,6 +202,9 @@ impl<W: Write> HarWriter<W> {
                                 json!(base64::engine::general_purpose::STANDARD.encode(bytes)),
                             );
                             content.insert("encoding".to_owned(), json!("base64"));
+                            if wire_encoded {
+                                content.insert("_specwatchWireBody".to_owned(), json!(true));
+                            }
                         }
                     }
                     other => {
@@ -191,7 +218,7 @@ impl<W: Write> HarWriter<W> {
                     "cookies": [],
                     "headers": self.headers_value(&res.headers),
                     "content": Value::Object(content),
-                    "redirectURL": res.first_header("location").unwrap_or(""),
+                    "redirectURL": redirect_url,
                     "headersSize": -1,
                     "bodySize": body_size(&res.body),
                 })
@@ -226,7 +253,7 @@ impl<W: Write> HarWriter<W> {
             headers
                 .iter()
                 .map(|(name, value)| {
-                    let value = if self.redact.iter().any(|r| r.eq_ignore_ascii_case(name)) {
+                    let value = if self.is_redacted(name) {
                         REDACTED
                     } else {
                         value.as_str()
@@ -470,5 +497,35 @@ mod tests {
             res.body,
             CapturedBody::Complete(Bytes::from_static(b"not-really-gzip"))
         );
+    }
+
+    #[test]
+    fn redacts_derived_redirect_url_and_mime_types() {
+        let mut ex = sample_exchange();
+        ex.response.as_mut().unwrap().headers.push((
+            "location".to_owned(),
+            "https://auth.example/cb?token=secret".to_owned(),
+        ));
+        let redact = vec!["Location".to_owned(), "Content-Type".to_owned()];
+        let mut writer = HarWriter::new(Vec::new(), "http://localhost:3000", &redact).unwrap();
+        writer
+            .write_entry(
+                &ex,
+                HarEntryTiming {
+                    started_unix_ms: 0,
+                    time_ms: 1.0,
+                },
+            )
+            .unwrap();
+        let out = writer.finish().unwrap();
+        let raw = String::from_utf8_lossy(&out);
+        assert!(!raw.contains("token=secret"));
+        assert!(!raw.contains("application/json"));
+
+        let doc: Value = serde_json::from_slice(&out).unwrap();
+        let entry = &doc["log"]["entries"][0];
+        assert_eq!(entry["request"]["postData"]["mimeType"], REDACTED);
+        assert_eq!(entry["response"]["content"]["mimeType"], REDACTED);
+        assert_eq!(entry["response"]["redirectURL"], REDACTED);
     }
 }

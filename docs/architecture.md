@@ -23,7 +23,7 @@ specwatch/
 ├── crates/
 │   ├── specwatch-core/
 │   │   ├── Cargo.toml
-│   │   ├── benches/                  # criterion: router, validate, infer
+│   │   ├── benches/                  # criterion: router, validate, infer, gzip decode
 │   │   └── src/
 │   │       ├── lib.rs
 │   │       ├── pointer.rs            # RFC 6901 JsonPointer
@@ -106,7 +106,7 @@ specwatch/
 
 ```toml
 [workspace]
-members = ["crates/specwatch-core", "crates/specwatch"]
+members = ["crates/specwatch-core", "crates/specwatch", "examples/drift-demo"]
 resolver = "3"  # MSRV-aware: lockfile picks versions compatible with `rust-version`
 
 [workspace.package]
@@ -155,6 +155,7 @@ insta = { version = "1", features = ["json", "yaml"] }
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
+# Dev-only exception to the zero-C-dependency rule: criterion -> alloca needs a C compiler.
 criterion = "0.8.2"
 
 [profile.release]
@@ -342,7 +343,7 @@ impl Aggregate {
 - **Host 書換**: 既定では上流の `authority`（例: `localhost:3000`）へ書き換える。`--preserve-host` 指定時はクライアントの `Host` を維持。
 - **`X-Forwarded-*`**: 既定では付与しない。
 - **Upgrade / WebSocket**: `501 Not Implemented` を返し、`SW-SPEC-UNSUPPORTED` (warning) を記録。
-- **上流エラー**: 接続失敗 → `502 Bad Gateway`、タイムアウト（`--upstream-timeout` 既定 `60s`）→ `504 Gateway Timeout`。本文 `specwatch: upstream error: <detail>`、`Exchange.response = None`、`SW-PROXY-UPSTREAM-ERROR` (warning)。
+- **上流エラー**: 接続失敗 → `502 Bad Gateway`、タイムアウト（`--upstream-timeout` 既定 `60s`）→ `504 Gateway Timeout`。本文 `specwatch: upstream error: <detail>`、`Exchange.response = None`、`SW-PROXY-UPSTREAM-ERROR` (warning)。 ルーティングに先立って報告し、仕様カバレッジには加算しない。下流クライアントのボディ読み取りが失敗した場合は上流エラーと区別し、未完了の記録として計数する。
 - **`TeeBody<B>` と `CaptureBudget`**:
   - `CaptureBudget` は `Semaphore`（1 permit = `1 KiB`、`bytes.div_ceil(1024)` で切り上げ確保）で総記録ボディメモリを制限する。
   - `try_acquire_many_owned` のみを使用し**絶対に `.await` しない**。

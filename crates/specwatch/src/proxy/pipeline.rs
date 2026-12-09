@@ -5,7 +5,7 @@
 //!                                                                 catch_unwind(check)
 //!                                                                 Aggregate::absorb
 //!                                                                 ShapeStore::observe (--patch-out)
-//!                                                                 live printer / HAR sink
+//!                                                                 live printer / bounded HAR sink
 //! ```
 //!
 //! Workers are plain OS threads (not tokio workers), so CPU-bound validation never competes with
@@ -75,7 +75,7 @@ pub struct CapturedExchange {
 /// Unit of work sent to verification threads.
 pub enum WorkItem {
     Exchange(Box<CapturedExchange>),
-    /// Request the proxy refused as unsupported (e.g. `Upgrade` → 501).
+    /// Request the proxy refused as unsupported (e.g. `Upgrade` / `CONNECT` → 501).
     Unsupported {
         seq: u64,
         conn: u64,
@@ -90,6 +90,7 @@ pub enum WorkItem {
 struct Shared {
     pending: AtomicUsize,
     dropped: AtomicU64,
+    har_dropped: AtomicU64,
     max_pending: usize,
 }
 
@@ -164,6 +165,8 @@ pub struct PipelineResult {
     pub shapes: ShapeStore,
     /// `Some(Err)` when HAR writing failed.
     pub har: Option<io::Result<u64>>,
+    /// Number of HAR entries dropped when the bounded `--har-out` channel was full.
+    pub har_dropped: u64,
 }
 
 /// Consumer side: verification threads and the optional HAR thread.
@@ -179,16 +182,19 @@ pub struct Workers {
 ///
 /// Returns an error if an OS thread cannot be spawned.
 pub fn start(config: PipelineConfig, checker: Checker) -> io::Result<(PipelineHandle, Workers)> {
-    let (tx, rx) = flume::bounded::<WorkItem>(config.queue_capacity.max(1));
+    let queue_cap = config.queue_capacity.max(1);
+    let (tx, rx) = flume::bounded::<WorkItem>(queue_cap);
     let shared = Arc::new(Shared {
         pending: AtomicUsize::new(0),
         dropped: AtomicU64::new(0),
+        har_dropped: AtomicU64::new(0),
         max_pending: config.max_pending.max(1),
     });
 
     let (har_tx, har_thread) = match config.har {
         Some(sink) => {
-            let (har_tx, har_rx) = mpsc::channel::<(Exchange, HarEntryTiming)>();
+            // Bounded channel prevents unbounded memory growth when disk I/O lags (P1).
+            let (har_tx, har_rx) = mpsc::sync_channel::<(Exchange, HarEntryTiming)>(queue_cap);
             let handle = thread::Builder::new()
                 .name("specwatch-har".to_owned())
                 .spawn(move || run_har_writer(sink, &har_rx))?;
@@ -202,12 +208,13 @@ pub fn start(config: PipelineConfig, checker: Checker) -> io::Result<(PipelineHa
         let rx = rx.clone();
         let checker = Arc::clone(&checker);
         let har_tx = har_tx.clone();
+        let shared = Arc::clone(&shared);
         let live = config.live;
         let infer = config.infer;
         threads.push(
             thread::Builder::new()
                 .name(format!("specwatch-verify-{idx}"))
-                .spawn(move || run_worker(&rx, &checker, har_tx.as_ref(), live, infer))?,
+                .spawn(move || run_worker(&rx, &checker, har_tx.as_ref(), &shared, live, infer))?,
         );
     }
 
@@ -240,6 +247,7 @@ impl Workers {
             }
         }
         aggregate.record_dropped(self.shared.dropped.load(Ordering::Relaxed));
+        let har_dropped = self.shared.har_dropped.load(Ordering::Relaxed);
         let har = self.har_thread.map(|h| {
             h.join()
                 .unwrap_or_else(|_| Err(io::Error::other("HAR writer thread panicked")))
@@ -248,6 +256,7 @@ impl Workers {
             aggregate,
             shapes,
             har,
+            har_dropped,
         }
     }
 }
@@ -255,7 +264,8 @@ impl Workers {
 fn run_worker(
     rx: &flume::Receiver<WorkItem>,
     checker: &Checker,
-    har_tx: Option<&mpsc::Sender<(Exchange, HarEntryTiming)>>,
+    har_tx: Option<&mpsc::SyncSender<(Exchange, HarEntryTiming)>>,
+    shared: &Shared,
     live: LiveMode,
     infer: bool,
 ) -> (Aggregate, ShapeStore) {
@@ -277,8 +287,10 @@ fn run_worker(
                     shapes.record(obs);
                 }
                 aggregate.absorb(outcome, false);
-                if let Some(har_tx) = har_tx {
-                    let _ = har_tx.send((exchange, timing));
+                if let Some(har_tx) = har_tx
+                    && har_tx.try_send((exchange, timing)).is_err()
+                {
+                    shared.har_dropped.fetch_add(1, Ordering::Relaxed);
                 }
                 drop(leases);
                 drop(slot);
@@ -414,7 +426,10 @@ fn run_har_writer(
     let mut first_error: Option<io::Error> = None;
     while let Ok((exchange, timing)) = rx.recv() {
         if first_error.is_none()
-            && let Err(err) = sink.writer.write_entry(&exchange, timing)
+            && let Err(err) = sink
+                .writer
+                .write_entry(&exchange, timing)
+                .and_then(|()| sink.writer.flush())
         {
             first_error = Some(err);
         }

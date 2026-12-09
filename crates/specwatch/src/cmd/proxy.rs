@@ -15,15 +15,15 @@ use specwatch_core::infer::{DriftOptions, diff, raw_document};
 use specwatch_core::report::{FailOnLevel, InputKind, ReportResult};
 use specwatch_core::traffic::{DEFAULT_REDACTED_HEADERS, Exchange, HarWriter};
 use tokio::net::TcpListener;
-use tokio::process::Child;
 use tokio::sync::oneshot;
 
 use crate::cli::{LiveArg, PatchFormat, ProxyArgs, ProxyPatchFormat};
 use crate::cmd::patch::{display_name, render, report_skipped, write_atomic};
+use crate::cmd::paths::validate_paths;
 use crate::cmd::verify::{load_spec, write_file_report, write_stdout_report};
 use crate::exit::ExitStatus;
 use crate::proxy::budget::CaptureBudget;
-use crate::proxy::exec::{self, ChildSpec};
+use crate::proxy::exec::{self, ChildProcess, ChildSpec};
 use crate::proxy::pipeline::{self, Checker, HarSink, LiveMode, PipelineConfig, PipelineHandle};
 use crate::proxy::server::{self, ForwardConfig};
 use crate::proxy::shutdown::{self, ShutdownReason};
@@ -45,6 +45,11 @@ pub fn run(args: ProxyArgs) -> ExitStatus {
             return ExitStatus::Usage;
         }
     };
+    if let Err(msg) = validate_output_paths(&args) {
+        eprintln!("error: {msg}");
+        return ExitStatus::Usage;
+    }
+
     let common = &args.common;
     let color = resolve_color_choice(common.color);
 
@@ -110,6 +115,13 @@ pub fn run(args: ProxyArgs) -> ExitStatus {
     // verification threads observe a closed queue after draining it (shutdown steps 4–5).
     runtime.shutdown_timeout(Duration::from_secs(1));
     let result = workers.join();
+
+    if result.har_dropped > 0 && !common.quiet {
+        eprintln!(
+            "specwatch: warning: dropped {} HAR entry/entries because `--har-out` writer could not keep up",
+            result.har_dropped
+        );
+    }
 
     let session = match session {
         Ok(s) => s,
@@ -211,12 +223,37 @@ pub fn run(args: ProxyArgs) -> ExitStatus {
     status
 }
 
+fn validate_output_paths(args: &ProxyArgs) -> Result<(), String> {
+    let paths = [
+        ("--patch-out", args.patch_out.as_deref()),
+        ("--har-out", args.har_out.as_deref()),
+        ("--ready-file", args.ready_file.as_deref()),
+    ];
+    let outputs = paths
+        .into_iter()
+        .filter_map(|(flag, path)| path.map(|path| (flag, path)))
+        .chain(
+            args.common
+                .reports
+                .iter()
+                .map(|r| ("--report", r.path.as_path())),
+        );
+    validate_paths(&args.common.spec, &[], outputs)
+}
+
 async fn run_session(
     args: &ProxyArgs,
     upstream: Authority,
     listen: SocketAddr,
     pipeline: PipelineHandle,
 ) -> Result<ShutdownReason, ExitStatus> {
+    // Remove any stale `--ready-file` before binding so watchers never connect to an old port.
+    if let Some(path) = &args.ready_file
+        && path.exists()
+    {
+        let _ = std::fs::remove_file(path);
+    }
+
     let listener = TcpListener::bind(listen).await.map_err(|err| {
         eprintln!("input error: failed to bind `--listen {listen}`: {err}");
         ExitStatus::Input
@@ -252,6 +289,9 @@ async fn run_session(
                 },
             };
             Some(exec::spawn(&spec, &url).map_err(|err| {
+                if let Some(path) = &args.ready_file {
+                    let _ = std::fs::remove_file(path);
+                }
                 eprintln!("error: failed to start child command `{program}`: {err}");
                 ExitStatus::ChildFailed
             })?)
@@ -295,7 +335,10 @@ enum Trigger {
     MaxDuration,
 }
 
-async fn wait_for_shutdown(child: Option<Child>, max_duration: Option<Duration>) -> ShutdownReason {
+async fn wait_for_shutdown(
+    child: Option<ChildProcess>,
+    max_duration: Option<Duration>,
+) -> ShutdownReason {
     let Some(mut child) = child else {
         return tokio::select! {
             () = shutdown::termination_signal() => ShutdownReason::Signal,
@@ -314,8 +357,9 @@ async fn wait_for_shutdown(child: Option<Child>, max_duration: Option<Duration>)
             ShutdownReason::ChildExited(1)
         }
         other => {
-            // The proxy is stopping on its own: terminate the child and reap it in the background.
-            let _ = child.start_kill();
+            // The proxy is stopping on its own: terminate the entire child process tree and reap
+            // it in the background.
+            child.terminate();
             tokio::spawn(async move {
                 let _ = child.wait().await;
             });

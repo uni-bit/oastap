@@ -1,0 +1,42 @@
+name: api-contract
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install specwatch
+        run: |
+          curl --proto '=https' --tlsv1.2 -LsSf \
+            https://github.com/uni-bit/specwatch/releases/latest/download/specwatch-installer.sh | sh
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Start upstream API
+        run: docker compose up -d api
+
+      - name: Run integration tests through specwatch proxy
+        run: |
+          specwatch proxy \
+            --spec openapi.yaml \
+            --upstream http://127.0.0.1:3000 \
+            --listen 127.0.0.1:0 \
+            --export-env BASE_URL \
+            --report sarif=specwatch.sarif \
+            --report markdown="$GITHUB_STEP_SUMMARY" \
+            --min-coverage 70 \
+            -- npm test
+
+      - name: Upload SARIF report
+        uses: github/codeql-action/upload-sarif@2d92b76c45b91eb80fc44c74ce3fce0ee94e8f9d # v3
+        if: always()
+        with:
+          sarif_file: specwatch.sarif
+          category: specwatch
