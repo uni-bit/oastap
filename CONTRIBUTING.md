@@ -1,6 +1,6 @@
-# Contributing to specwatch
+# Contributing to oastap
 
-Thank you for your interest in contributing to `specwatch`!
+Thank you for your interest in contributing to `oastap`!
 
 ## Prerequisites
 
@@ -41,7 +41,7 @@ Before making non-trivial changes, please review:
 
 ## Reporting Issues
 
-- For bugs, include your `specwatch --version`, OS, and a minimal OpenAPI spec + HAR snippet if possible.
+- For bugs, include your `oastap --version`, OS, and a minimal OpenAPI spec + HAR snippet if possible.
 - For security issues, see [`SECURITY.md`](SECURITY.md) instead of opening a public issue.
 
 ## License

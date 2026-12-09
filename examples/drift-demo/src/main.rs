@@ -1,4 +1,4 @@
-//! Minimal HTTP/1.1 upstream server with intentional OpenAPI drift for `specwatch` demos.
+//! Minimal HTTP/1.1 upstream server with intentional OpenAPI drift for `oastap` demos.
 //!
 //! Endpoints:
 //! - `GET /v1/pets` — returns a list of pets where `id` is a string (type drift) and `color` is

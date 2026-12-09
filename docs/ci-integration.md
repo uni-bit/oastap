@@ -27,7 +27,7 @@ crates.io 公開、週次監査、デモ再生成のワークフローは未設�
 | `x86_64-apple-darwin` | `macos-latest` | クロスビルド（`rustup target add`） | 2 |
 | `x86_64-pc-windows-msvc` | `windows-latest` | ネイティブ | 1 |
 
-`crates/specwatch/Cargo.toml` には `[package.metadata.binstall]` がありますが、対応する公開済みリリースが必要です。リリース前は README のソースインストール手順を使ってください。
+`crates/oastap/Cargo.toml` には `[package.metadata.binstall]` がありますが、対応する公開済みリリースが必要です。リリース前は README のソースインストール手順を使ってください。
 
 ### 2.2 `deny.toml` 必須禁止リスト（原則 P3）
 
@@ -49,11 +49,11 @@ allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.
 
 ---
 
-## 3. 利用者向け GitHub Actions 導入例 (`examples/github-actions/specwatch.yml`)
+## 3. 利用者向け GitHub Actions 導入例 (`examples/github-actions/oastap.yml`)
 
 ### 3.1 透過プロキシを使った CI 例
 
-[実行例の YAML](../examples/github-actions/specwatch.yml) を基準にしてください。使う側の Actions 変数 `SPECWATCH_REV` に、確認済みの SpecWatch の完全なコミット SHA（40 桁）を指定します。ソースにアクセスできるランナーと Rust が必要です。非公開リポジトリの場合、別リポジトリの通常の `GITHUB_TOKEN` だけではそのソースへのアクセス権は付与されません。外部からの PR に認証情報を渡さないでください。サービス名、仕様ファイル、テストコマンドは利用側に合わせてください。例はレポートをランナー内の一時ファイルにのみ保存し、Step Summary への書き込みや SARIF アップロードは行いません。アップロードを追加する場合は、合成データを使うか、URL・ヘッダー・本文に由来する値を共有してよいか事前に確認してください。アプリやテスト自体のログは別途確認が必要です。
+[実行例の YAML](../examples/github-actions/oastap.yml) を基準にしてください。使う側の Actions 変数 `OASTAP_REV` に、確認済みの oastap の完全なコミット SHA（40 桁）を指定します。ソースにアクセスできるランナーと Rust が必要です。非公開リポジトリの場合、別リポジトリの通常の `GITHUB_TOKEN` だけではそのソースへのアクセス権は付与されません。外部からの PR に認証情報を渡さないでください。サービス名、仕様ファイル、テストコマンドは利用側に合わせてください。例はレポートをランナー内の一時ファイルにのみ保存し、Step Summary への書き込みや SARIF アップロードは行いません。アップロードを追加する場合は、合成データを使うか、URL・ヘッダー・本文に由来する値を共有してよいか事前に確認してください。アプリやテスト自体のログは別途確認が必要です。
 
 ### 3.2 Playwright HAR 検証例
 
@@ -64,5 +64,5 @@ const context = await browser.newContext({
 ```
 
 ```bash
-specwatch verify --require-complete --spec openapi.yaml --base-path /api traffic.har
+oastap verify --require-complete --spec openapi.yaml --base-path /api traffic.har
 ```

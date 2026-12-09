@@ -1,4 +1,4 @@
-# Drift demo OpenAPI 3.1 specification (comments survive `specwatch patch`)
+# Drift demo OpenAPI 3.1 specification (comments survive `oastap patch`)
 openapi: 3.1.0
 info:
   title: Drift Demo Petstore

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://specwatch.dev/schemas/report-v1.schema.json",
-  "title": "specwatch JSON Report Schema v1",
+  "$id": "https://oastap.dev/schemas/report-v1.schema.json",
+  "title": "oastap JSON Report Schema v1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,7 +21,7 @@
       "additionalProperties": false,
       "required": ["name", "version"],
       "properties": {
-        "name": { "const": "specwatch" },
+        "name": { "const": "oastap" },
         "version": { "type": "string", "minLength": 1 }
       }
     },
@@ -142,7 +142,7 @@
           "details"
         ],
         "properties": {
-          "rule": { "type": "string", "pattern": "^SW-[A-Z0-9-]+$" },
+          "rule": { "type": "string", "pattern": "^OT-[A-Z0-9-]+$" },
           "severity": { "enum": ["error", "warning", "info"] },
           "message": { "type": "string" },
           "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{16}$" },

@@ -37,7 +37,7 @@ W1-01 (骨格+CI+dist空打ち) & W1-01s (Day 1 スパイク)
 | `W1-06` | HAR 1.2 モデル/変換, `Engine v1`, `Finding`/`RuleId`, Terminal/JSON 出力 v1, `ExitStatus`, `verify` CLI | `W1-04`, `W1-05` | 8h | `assert_cmd` E2E（exit 0/1/3/4） |
 
 ### Week 1 DoD（完了条件）
-- `specwatch verify --spec tests/fixtures/petstore-3.1.yaml tests/fixtures/drift.har` が違反を JSON Pointer 付きで検出し `exit 1`（正常 HAR は `exit 0`）。
+- `oastap verify --spec tests/fixtures/petstore-3.1.yaml tests/fixtures/drift.har` が違反を JSON Pointer 付きで検出し `exit 1`（正常 HAR は `exit 0`）。
 - 3.0 と 3.1 の同一意味仕様で同一結果となる。
 - 構文エラー・未解決 `$ref`・曖昧パスで `miette` 行列抜粋を出して `exit 3`。
 - 循環 `$ref`（構造再帰）が正常ロードされ無限ループせず停止する。
@@ -58,7 +58,7 @@ W1-01 (骨格+CI+dist空打ち) & W1-01s (Day 1 スパイク)
 ### Week 2 DoD（完了条件）
 - プロキシ経由のレスポンスが直結時とバイト一致（Content-Length / chunked 両方）。
 - ワーカー遅延負荷時もクライアント応答遅延が悪化せず `truncated` / `dropped` が計数される。
-- `readOnly` 送信・`writeOnly` 返却が `warning`、4xx 時 `SW-REQ-*` が `info` 降格。
+- `readOnly` 送信・`writeOnly` 返却が `warning`、4xx 時 `OT-REQ-*` が `info` 降格。
 - SARIF が公式 2.1.0 スキーマ検証を通過し、JSON 出力が `docs/report.schema.json` を通過する。
 - 全終了コード（0/1/2/3/4/5）の E2E テストが揃っている。
 - **カットライン**: `-- <cmd>`, `--har-out`, `discriminator` 診断改善は Week 4 へ繰越可。
@@ -88,7 +88,7 @@ W1-01 (骨格+CI+dist空打ち) & W1-01s (Day 1 スパイク)
 3. **Patch Round-trip PBT**:
    - `arb_simple_schema(depth <= 3)`（`object`/`array`/プリミティブ）と、意図的ドリフト（未知フィールド、`null` 混入、型拡大、`required` 欠落）を含むインスタンス列 `1..=8` 件を生成。
    - **順序非依存**: インスタンス列の任意順列で `drift::diff()` 出力の `Vec<PatchOp>` が完全一致。
-   - **収束**: `json_patch::patch` 適用後の仕様を再ロードし同一インスタンス列を再検証したとき、パッチ対象ルール（`SW-RES-BODY-SCHEMA`）違反が **0 件** になること。
+   - **収束**: `json_patch::patch` 適用後の仕様を再ロードし同一インスタンス列を再検証したとき、パッチ対象ルール（`OT-RES-BODY-SCHEMA`）違反が **0 件** になること。
 4. **YAML Edit 等価性 PBT**（`W3-03`）: テキスト編集適用後に再パースした `Value` が、元 `Value` に `json_patch::patch` を直接適用した `Value` と完全一致すること。
 
 ---

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/specwatch-core", "crates/specwatch", "examples/drift-demo"]
+members = ["crates/oastap-core", "crates/oastap", "examples/drift-demo"]
 resolver = "3"  # MSRV-aware: lockfile picks versions compatible with `rust-version`
 
 [workspace.package]
@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.88"
-repository = "https://github.com/uni-bit/specwatch"
+repository = "https://github.com/uni-bit/oastap"
 
 [workspace.dependencies]
 # --- core (同期・純粋・C依存ゼロ) ---

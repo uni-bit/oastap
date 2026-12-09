@@ -5,7 +5,7 @@
 ## 1. コマンド体系
 
 ```text
-specwatch <COMMAND> [OPTIONS]
+oastap <COMMAND> [OPTIONS]
 
 COMMANDS:
   verify       HAR 1.2 ファイルを OpenAPI 仕様書に照合し契約違反・カバレッジを報告
@@ -45,14 +45,14 @@ COMMANDS:
 
 | フラグ | 環境変数 | 既定値 | 説明 |
 | --- | --- | --- | --- |
-| `-s, --spec <PATH>` | `SPECWATCH_SPEC` | （必須） | OpenAPI 仕様書パス（`.yaml` / `.yml` / `.json`） |
-| `--base-path <PATH>` | `SPECWATCH_BASE_PATH` | `servers[*].url` から自動導出 | ルーティング前に除去する接頭辞。指定時は `servers` 由来を上書き |
+| `-s, --spec <PATH>` | `OASTAP_SPEC` | （必須） | OpenAPI 仕様書パス（`.yaml` / `.yml` / `.json`） |
+| `--base-path <PATH>` | `OASTAP_BASE_PATH` | `servers[*].url` から自動導出 | ルーティング前に除去する接頭辞。指定時は `servers` 由来を上書き |
 | `-f, --format <FMT>` | — | `terminal` | stdout 形式: `terminal` / `json` / `sarif` / `markdown` |
 | `--report <FMT>=<PATH>` | — | — | 追加ファイル出力（複数指定可）。例: `--report sarif=out.sarif` |
-| `--fail-on <LEVEL>` | `SPECWATCH_FAIL_ON` | コマンド別（注1） | 失敗判定しきい値: `error` / `warning` / `info` / `never` |
-| `--min-coverage <PCT>` | — | なし | オペレーションカバレッジ下限（`0.0..=100.0`）。未達で `SW-COV-BELOW-THRESHOLD` |
+| `--fail-on <LEVEL>` | `OASTAP_FAIL_ON` | コマンド別（注1） | 失敗判定しきい値: `error` / `warning` / `info` / `never` |
+| `--min-coverage <PCT>` | — | なし | オペレーションカバレッジ下限（`0.0..=100.0`）。未達で `OT-COV-BELOW-THRESHOLD` |
 | `--min-response-coverage <PCT>` | — | なし | レスポンスステータスカバレッジ下限（`0.0..=100.0`） |
-| `--ignore-rule <RULE>` | — | — | 複数指定可。完全一致または末尾 `*` の接頭辞一致（例: `SW-RES-*`） |
+| `--ignore-rule <RULE>` | — | — | 複数指定可。完全一致または末尾 `*` の接頭辞一致（例: `OT-RES-*`） |
 | `--skip-path <PREFIX>` | — | — | 検証・カバレッジ対象外とするパス接頭辞（複数可、例: `/health`）。`skipped` 計数へ加算 |
 | `--validate-formats` | — | `false` | JSON Schema `format` をアサーションとして検証 |
 | `--max-body-size <SIZE>` | — | `1MiB` | 1 メッセージあたりのボディ記録上限 |
@@ -60,7 +60,7 @@ COMMANDS:
 | `--external-refs <POLICY>` | — | `error` | 外部 `$ref` ポリシー: `error`（exit 3）/ `skip`（Any 扱い＋warning） |
 | `--lenient-spec` | — | `false` | スキーマコンパイル失敗を exit 3 にせず warning 降格し該当利用点をスキップ |
 | `--color <WHEN>` | `NO_COLOR` | `auto` | `auto` / `always` / `never`（`NO_COLOR` 非空時は `never`） |
-| `-q, --quiet` / `-v...` | `SPECWATCH_LOG` | — | ログ詳細度（`-q` で警告抑制、`-v` で全 Finding 展開＋info ログ） |
+| `-q, --quiet` / `-v...` | `OASTAP_LOG` | — | ログ詳細度（`-q` で警告抑制、`-v` で全 Finding 展開＋info ログ） |
 
 出力ファイル（`--report`、`--har-out`、`--ready-file`、`--patch-out`）が仕様書・入力 HAR・他の出力と重複する場合は、書き込み前に `exit 2`。シンボリックリンクやハードリンクによる別名も、同じファイルを指していれば拒否する。
 
@@ -70,10 +70,10 @@ COMMANDS:
 
 ## 4. 各サブコマンド詳細
 
-### 4.1 `specwatch verify`
+### 4.1 `oastap verify`
 
 ```text
-specwatch verify --spec <SPEC> [COMMON_ARGS] [OPTIONS] <HAR>...
+oastap verify --spec <SPEC> [COMMON_ARGS] [OPTIONS] <HAR>...
 ```
 
 - `<HAR>...`: 1 個以上の HAR 1.2 ファイル。`-` は標準入力（1 回のみ指定可）。
@@ -82,10 +82,10 @@ specwatch verify --spec <SPEC> [COMMON_ARGS] [OPTIONS] <HAR>...
 - `--include-preflight`: `OPTIONS` かつ `Access-Control-Request-Method` ヘッダを持つ CORS プリフライトを検証対象に含める（既定は除外し `exchanges_skipped` へ計数）。
 - `--max-har-size <SIZE>`: 既定 `512MiB`。超過時は `exit 4`。
 
-### 4.2 `specwatch proxy`
+### 4.2 `oastap proxy`
 
 ```text
-specwatch proxy --spec <SPEC> --upstream <URL> [COMMON_ARGS] [OPTIONS] [-- <CMD> [ARGS]...]
+oastap proxy --spec <SPEC> --upstream <URL> [COMMON_ARGS] [OPTIONS] [-- <CMD> [ARGS]...]
 ```
 
 - `--upstream <URL>`: 必須。`http://host[:port]` のみ（`https://`・パス/クエリ付きは `exit 2`）。
@@ -105,13 +105,13 @@ specwatch proxy --spec <SPEC> --upstream <URL> [COMMON_ARGS] [OPTIONS] [-- <CMD>
 - `--no-default-redactions`: 既定の伏字ヘッダリストを空にする。
 - `--patch-out <PATH>`: 停止時に推論パッチを書き出す。
 - `--patch-format <FMT>`: `proxy --patch-out` 時の形式（`diff` / `json-patch`）。省略時は拡張子が `.json` なら `json-patch`、それ以外は `diff`（YAML外科編集不可時は `json-patch` へフォールバック）。
-- `--export-env <NAME>`: `-- <CMD>` 実行時にプロキシ実 URL を設定する環境変数名（複数可、既定 `SPECWATCH_PROXY_URL`）。
-- `-- <CMD>` の子プロセスは、`specwatch` の標準入力がパイプやリダイレクトならそれを継承し、端末なら空入力（null）で起動する。子の標準出力は `specwatch` の標準エラーへ送る（標準出力はレポート専用）。子は Unix では独立したプロセスグループ、Windows では Job Object に入れ、`specwatch` 側から停止するときは孫プロセスごと終了させる。
+- `--export-env <NAME>`: `-- <CMD>` 実行時にプロキシ実 URL を設定する環境変数名（複数可、既定 `OASTAP_PROXY_URL`）。
+- `-- <CMD>` の子プロセスは、`oastap` の標準入力がパイプやリダイレクトならそれを継承し、端末なら空入力（null）で起動する。子の標準出力は `oastap` の標準エラーへ送る（標準出力はレポート専用）。子は Unix では独立したプロセスグループ、Windows では Job Object に入れ、`oastap` 側から停止するときは孫プロセスごと終了させる。
 
-### 4.3 `specwatch patch`
+### 4.3 `oastap patch`
 
 ```text
-specwatch patch --spec <SPEC> [OPTIONS] <HAR>...
+oastap patch --spec <SPEC> [OPTIONS] <HAR>...
 ```
 
 - `--patch-format <FMT>`: `diff`（既定）/ `json-patch` / `patched`。YAML 外科編集不可時は `json-patch` へフォールバックし stderr に警告。JSON 仕様書に `diff` 指定時は `similar` Unified JSON Diff を生成。
@@ -124,7 +124,7 @@ specwatch patch --spec <SPEC> [OPTIONS] <HAR>...
 - `--infer-required`: 新規オブジェクト追加時に全サンプル共通キーから `required` を生成（既定 `false`）。
 - `--base-url`, `--include-preflight`, `--max-har-size`: `verify` と同仕様。
 
-### 4.4 `specwatch coverage`
+### 4.4 `oastap coverage`
 
 - `verify` と同一入力を受理し、`--fail-on` 既定値を `never`、出力をカバレッジ中心にするプリセット。
 - `--show-uncovered`: 未通過オペレーション一覧を表示（terminal/markdown で出力）。
@@ -164,7 +164,7 @@ specwatch patch --spec <SPEC> [OPTIONS] <HAR>...
 - `runs[0].tool.driver.rules` は `RuleId::ALL` から全件生成（`id`, `shortDescription`, `fullDescription`, `defaultConfiguration.level`, `helpUri`）。
 - `results[].level`: `error`→`error`, `warning`→`warning`, `info`→`note`。
 - `results[].locations[0].physicalLocation`: `artifactLocation.uriBaseId = "%SRCROOT%"`、`region` は 1-origin `startLine` / `startColumn`（`spec_pointer` が解決不能なら所属 `Operation` の位置へ縮退）。
-- `results[].partialFingerprints`: `{ "specwatch/v1": "<16桁hex>" }`。
+- `results[].partialFingerprints`: `{ "oastap/v1": "<16桁hex>" }`。
 - `exit 3` 時も `--report sarif=...` が指定されていれば `invocations[0].executionSuccessful = false` かつ `toolExecutionNotifications` に仕様エラーを記録してファイルを生成する（GitHub `upload-sarif` がファイル不在で失敗するのを防ぐ）。
 
 ### 6.4 Markdown (`--format markdown`)

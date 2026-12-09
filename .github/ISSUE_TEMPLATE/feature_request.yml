@@ -1,5 +1,5 @@
 name: Feature Request
-description: Suggest an improvement or new capability for specwatch
+description: Suggest an improvement or new capability for oastap
 labels: ["enhancement"]
 body:
   - type: markdown

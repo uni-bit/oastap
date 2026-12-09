@@ -2,7 +2,7 @@
 
 - **ステータス**: Accepted（CI 検証テスト実装済み）
 - **対象クレート**: `saphyr-parser 0.3.4`, `jsonschema 0.64.0`
-- **検証テスト**: `crates/specwatch-core/tests/spike_w1_01s.rs`
+- **検証テスト**: `crates/oastap-core/tests/spike_w1_01s.rs`
 
 ---
 
@@ -25,11 +25,11 @@
   ```rust
   let registry = jsonschema::Registry::new()
       .draft(jsonschema::Draft::Draft202012)
-      .add("specwatch:///request.json", &request_doc)?
+      .add("oastap:///request.json", &request_doc)?
       .prepare()?;
 
   let wrapper = serde_json::json!({
-      "$ref": format!("specwatch:///request.json#{resolved_pointer}")
+      "$ref": format!("oastap:///request.json#{resolved_pointer}")
   });
   let validator = jsonschema::options()
       .with_draft(jsonschema::Draft::Draft202012)
@@ -57,8 +57,8 @@
 
   | プロファイル | 実行コマンド | 5 回の計測値 | 中央値 |
   | --- | --- | --- | --- |
-  | `release`（`lto = "thin"`, `codegen-units = 1`） | `cargo test -p specwatch-core --test spike_w1_01s --release --locked -- --nocapture spike_jsonschema_compile_500` | 9.01 / 9.25 / 8.79 / 9.33 / 9.19 ms | **9.19 ms** |
-  | `test`（既定の dev 相当、最適化なし） | `cargo test -p specwatch-core --test spike_w1_01s --locked -- --nocapture spike_jsonschema_compile_500` | 91.29 / 93.97 / 95.18 / 91.04 / 94.50 ms | **93.97 ms** |
+  | `release`（`lto = "thin"`, `codegen-units = 1`） | `cargo test -p oastap-core --test spike_w1_01s --release --locked -- --nocapture spike_jsonschema_compile_500` | 9.01 / 9.25 / 8.79 / 9.33 / 9.19 ms | **9.19 ms** |
+  | `test`（既定の dev 相当、最適化なし） | `cargo test -p oastap-core --test spike_w1_01s --locked -- --nocapture spike_jsonschema_compile_500` | 91.29 / 93.97 / 95.18 / 91.04 / 94.50 ms | **93.97 ms** |
 
 - **計測条件**: Windows 11 Home（x86_64）、AMD Ryzen 5 5600X、Rust 1.100.1（`x86_64-pc-windows-gnu`、`RUSTFLAGS=-Clink-self-contained=yes`）、`Cargo.lock` 固定の `jsonschema 0.64.1`。計測区間はテスト内の `Instant` による Registry 構築後の 500 validator コンパイルのみで、Spec のロード・正規化・Arena 構築は含まない。
 - **判定**: 目標 `< 2 s` に対し、`release` で約 200 倍、最適化なしのビルドでも約 20 倍の余裕がある。全 Spec ロード・正規化・Arena 構築を含む計測は本スパイクの対象外。

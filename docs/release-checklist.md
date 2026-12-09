@@ -6,10 +6,10 @@ Run these checks **before** publishing. None of these commands publish a crate, 
 2. Install from source into a fresh directory rather than overwriting an existing binary. The following is a Windows PowerShell example:
 
    ```powershell
-   $root = Join-Path ([IO.Path]::GetTempPath()) ("specwatch-install-" + [guid]::NewGuid())
-   cargo install --locked --path crates/specwatch --root $root
+   $root = Join-Path ([IO.Path]::GetTempPath()) ("oastap-install-" + [guid]::NewGuid())
+   cargo install --locked --path crates/oastap --root $root
    if ($LASTEXITCODE -ne 0) { throw "Install failed" }
-   $exe = Join-Path $root "bin/specwatch.exe"
+   $exe = Join-Path $root "bin/oastap.exe"
    & $exe --version
    if ($LASTEXITCODE -ne 0) { throw "Version check failed" }
    & $exe verify --spec tests/fixtures/petstore-3.1.yaml tests/fixtures/valid.har
@@ -21,7 +21,7 @@ Run these checks **before** publishing. None of these commands publish a crate, 
 3. Package **both** crates together so Cargo verifies the CLI against the staged core crate, not a previously published version. Use the current stable Cargo for the multi-package verification; test the minimum Rust version separately. With Python 3.11+:
 
    ```console
-   cargo package --locked -p specwatch-core -p specwatch
+   cargo package --locked -p oastap-core -p oastap
    python scripts/check-crate-archives.py target/package
    ```
 

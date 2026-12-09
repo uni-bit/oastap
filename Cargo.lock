@@ -1230,6 +1230,71 @@ dependencies = [
 ]
 
 [[package]]
+name = "oastap"
+version = "0.1.0"
+dependencies = [
+ "anstream",
+ "assert_cmd",
+ "bytes",
+ "clap",
+ "clap_complete",
+ "flume",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "miette",
+ "oastap-core",
+ "pin-project-lite",
+ "predicates",
+ "same-file",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "oastap-core"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "bitflags",
+ "bytes",
+ "criterion",
+ "flate2",
+ "form_urlencoded",
+ "http",
+ "indexmap",
+ "insta",
+ "json-patch",
+ "jsonschema",
+ "miette",
+ "percent-encoding",
+ "proptest",
+ "saphyr-parser",
+ "serde",
+ "serde_json",
+ "similar 3.2.1",
+ "thiserror",
+]
+
+[[package]]
+name = "oastap-drift-demo"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "tokio",
+]
+
+[[package]]
 name = "object"
 version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1740,71 +1805,6 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys",
-]
-
-[[package]]
-name = "specwatch"
-version = "0.1.0"
-dependencies = [
- "anstream",
- "assert_cmd",
- "bytes",
- "clap",
- "clap_complete",
- "flume",
- "http",
- "http-body",
- "http-body-util",
- "hyper",
- "hyper-util",
- "miette",
- "pin-project-lite",
- "predicates",
- "same-file",
- "serde_json",
- "specwatch-core",
- "tempfile",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "specwatch-core"
-version = "0.1.0"
-dependencies = [
- "base64",
- "bitflags",
- "bytes",
- "criterion",
- "flate2",
- "form_urlencoded",
- "http",
- "indexmap",
- "insta",
- "json-patch",
- "jsonschema",
- "miette",
- "percent-encoding",
- "proptest",
- "saphyr-parser",
- "serde",
- "serde_json",
- "similar 3.2.1",
- "thiserror",
-]
-
-[[package]]
-name = "specwatch-drift-demo"
-version = "0.1.0"
-dependencies = [
- "bytes",
- "http",
- "http-body-util",
- "hyper",
- "hyper-util",
- "tokio",
 ]
 
 [[package]]

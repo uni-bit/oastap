@@ -1,14 +1,14 @@
-# specwatch
+# oastap
 
-[![CI](https://github.com/uni-bit/specwatch/actions/workflows/ci.yml/badge.svg)](https://github.com/uni-bit/specwatch/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/uni-bit/specwatch)](https://github.com/uni-bit/specwatch/releases/latest)
+[![CI](https://github.com/uni-bit/oastap/actions/workflows/ci.yml/badge.svg)](https://github.com/uni-bit/oastap/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/uni-bit/oastap)](https://github.com/uni-bit/oastap/releases/latest)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![MSRV: 1.88](https://img.shields.io/badge/MSRV-1.88%2B-orange.svg)](rust-toolchain.toml)
 
 **OpenAPI 3.1 native contract verification proxy & traffic-driven spec patch CLI.**  
 Single Rust binary. Pure Rust runtime with zero C dependencies.
 
-`specwatch` observes real HTTP traffic—offline from **HAR 1.2** captures or live through a **transparent HTTP/1.1 reverse proxy**—so you can catch API drift in CI and generate minimal, comment-preserving OpenAPI patches.
+`oastap` observes real HTTP traffic—offline from **HAR 1.2** captures or live through a **transparent HTTP/1.1 reverse proxy**—so you can catch API drift in CI and generate minimal, comment-preserving OpenAPI patches.
 
 ## Features
 
@@ -22,11 +22,11 @@ Single Rust binary. Pure Rust runtime with zero C dependencies.
 ### 1. Detect contract drift with source-pinned diagnostics
 
 ```bash
-specwatch verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+oastap verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
 ```
 
 ```text
-SW-RES-BODY-SCHEMA
+OT-RES-BODY-SCHEMA
 
   × GET /pets — "pet-1" is not of type "integer" [×1, first: #0]
     ╭─[examples/drift-demo/openapi.yaml:66:11]
@@ -47,7 +47,7 @@ Result: FAIL (4 errors, 0 warnings, 0 infos; checked 4 / 4 exchanges)
 ### 2. Generate a comment-preserving minimal YAML diff
 
 ```bash
-specwatch patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+oastap patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
 ```
 
 ```diff
@@ -68,44 +68,44 @@ specwatch patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drif
 -          type: string
 +          type: [string, "null"]
 +        color:
-+          x-specwatch-observed:
++          x-oastap-observed:
 +            type: string
 ```
 
 ## Installation
 
-Prebuilt binaries for Linux (`x86_64` / `aarch64` musl), macOS (`aarch64` / `x86_64`), and Windows (`x86_64`) are published on [GitHub Releases](https://github.com/uni-bit/specwatch/releases).
+Prebuilt binaries for Linux (`x86_64` / `aarch64` musl), macOS (`aarch64` / `x86_64`), and Windows (`x86_64`) are published on [GitHub Releases](https://github.com/uni-bit/oastap/releases).
 
 ### Prebuilt binary (recommended)
 
 **macOS / Linux:**
 
 ```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/uni-bit/specwatch/releases/latest/download/specwatch-installer.sh | sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/uni-bit/oastap/releases/latest/download/oastap-installer.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/uni-bit/specwatch/releases/latest/download/specwatch-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/uni-bit/oastap/releases/latest/download/oastap-installer.ps1 | iex"
 ```
 
 ### From source (Rust 1.88+, Edition 2024)
 
 ```bash
-git clone https://github.com/uni-bit/specwatch.git
-cd specwatch
-cargo install --locked --path crates/specwatch
-specwatch --version
+git clone https://github.com/uni-bit/oastap.git
+cd oastap
+cargo install --locked --path crates/oastap
+oastap --version
 ```
 
 Or install a pinned commit SHA (recommended for CI):
 
 ```bash
 cargo install --locked \
-  --git https://github.com/uni-bit/specwatch.git \
+  --git https://github.com/uni-bit/oastap.git \
   --rev <40-CHAR-COMMIT-SHA> \
-  specwatch
+  oastap
 ```
 
 ## Quick Start
@@ -113,18 +113,18 @@ cargo install --locked \
 ### Verify an offline HAR 1.2 capture
 
 ```bash
-specwatch verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+oastap verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
 ```
 
 ### Wrap existing integration tests behind the reverse proxy
 
 ```bash
-specwatch proxy \
+oastap proxy \
   --spec openapi.yaml \
   --upstream http://127.0.0.1:3000 \
   --listen 127.0.0.1:0 \
   --export-env BASE_URL \
-  --report sarif=specwatch.sarif \
+  --report sarif=oastap.sarif \
   --report markdown="$GITHUB_STEP_SUMMARY" \
   --patch-out drift.diff \
   -- pytest -q
@@ -134,21 +134,21 @@ specwatch proxy \
 
 ```bash
 # Print a comment-preserving YAML diff to stdout
-specwatch patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+oastap patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
 
 # Fail with exit code 1 if drift is detected (CI check mode)
-specwatch patch --spec examples/drift-demo/openapi.yaml --check examples/drift-demo/drift.har
+oastap patch --spec examples/drift-demo/openapi.yaml --check examples/drift-demo/drift.har
 ```
 
 ### Inspect coverage or explain any rule
 
 ```bash
-specwatch coverage --spec openapi.yaml --show-uncovered traffic.har
-specwatch explain SW-RES-BODY-SCHEMA
+oastap coverage --spec openapi.yaml --show-uncovered traffic.har
+oastap explain OT-RES-BODY-SCHEMA
 ```
 
 For a runnable demo server and sample fixtures, see [`examples/drift-demo/`](examples/drift-demo/).  
-For CI setup, see [`examples/github-actions/specwatch.yml`](examples/github-actions/specwatch.yml) (set the `SPECWATCH_REV` repository variable to a reviewed 40-character commit SHA and adapt the upstream service and test command; the runner needs read access to the source repository).
+For CI setup, see [`examples/github-actions/oastap.yml`](examples/github-actions/oastap.yml) (set the `OASTAP_REV` repository variable to a reviewed 40-character commit SHA and adapt the upstream service and test command; the runner needs read access to the source repository).
 
 ## Design Principles
 
@@ -175,7 +175,7 @@ Precedence: `2 > 3 > 4 > 5 > 1 > 0`.
 
 - **Micro-benchmarks:**
   ```bash
-  cargo bench -p specwatch-core
+  cargo bench -p oastap-core
   ```
 - **End-to-end proxy overhead:**
   ```bash
@@ -190,11 +190,11 @@ Precedence: `2 > 3 > 4 > 5 > 1 > 0`.
 | Document | Contents |
 | --- | --- |
 | [`examples/drift-demo/`](examples/drift-demo/) | Runnable demo server and pre-recorded HAR fixture with intentional drift |
-| [`examples/github-actions/specwatch.yml`](examples/github-actions/specwatch.yml) | GitHub Actions workflow template for proxy-based contract checks |
+| [`examples/github-actions/oastap.yml`](examples/github-actions/oastap.yml) | GitHub Actions workflow template for proxy-based contract checks |
 | [`docs/report.schema.json`](docs/report.schema.json) | Formal JSON Schema (Draft 2020-12) for `--format json` output |
 | [`docs/release-checklist.md`](docs/release-checklist.md) | Source and crate verification checklist prior to publishing |
 | [`docs/cli-spec.md`](docs/cli-spec.md) | Subcommands, flags, env vars, exit codes, and 4 output formats *(Japanese)* |
-| [`docs/rules.md`](docs/rules.md) | Full catalog of all 24 `SW-*` rules, negative-test downgrades, and fingerprints *(Japanese)* |
+| [`docs/rules.md`](docs/rules.md) | Full catalog of all 24 `OT-*` rules, negative-test downgrades, and fingerprints *(Japanese)* |
 | [`docs/ci-integration.md`](docs/ci-integration.md) | CI, release targets, `cargo-deny`, and GitHub Actions integration *(Japanese)* |
 
 ### Architecture & Contributor Specs

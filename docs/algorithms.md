@@ -42,20 +42,20 @@
 - 対象: `PathItem`, `Parameter`, `RequestBody`, `Response`, `Header`。
 - 参照先が `#` で始まらない場合（例: `./other.yaml#/foo`、`https://...`）:
   - `--external-refs error` → `SpecError::ExternalRef` (`exit 3`)。
-  - `--external-refs skip` → `SW-SPEC-UNSUPPORTED` (warning) を出し、該当構造をスキップまたはスキーマを Any (`true`) として扱う。
+  - `--external-refs skip` → `OT-SPEC-UNSUPPORTED` (warning) を出し、該当構造をスキップまたはスキーマを Any (`true`) として扱う。
 - ローカル参照（`#...`）のフラグメントはパーセント復号（UTF-8）してから RFC 6901 の JSON Pointer として解釈する（例: `#%2Fcomponents%2Fresponses%2FOk`）。
 - 連鎖追跡: `visited: HashSet<JsonPointer>` を保持し、再訪で `SpecError::RefCycle`、深さ `32` 超過で `SpecError::RefDepthExceeded`（共に `exit 3`）。
 - `$ref` キーが存在する位置では値の型を検査し、文字列以外（例: `$ref: 42`）は `SpecError::InvalidStructure`（`exit 3`）とする（スキーマ位置の `$ref` も同様）。
 - `components.parameters` / `requestBodies` / `responses`（とその `headers`）/ `headers` / `pathItems` の `$ref` は、どの Operation からも使われていなくても同じ規則で解決し、未解決・循環・型不正を検出する。
-- `--external-refs skip` でスキップした Response はステータスコードを記載済みとして残し（`content` / `headers` は未知として検証しない）、スキップした Path Item はルーターへ「スキップ済み」として登録し、一致した通信を検証対象から明示的に除外する（`SW-ROUTE-UNDOCUMENTED-PATH` にしない）。
+- `--external-refs skip` でスキップした Response はステータスコードを記載済みとして残し（`content` / `headers` は未知として検証しない）、スキップした Path Item はルーターへ「スキップ済み」として登録し、一致した通信を検証対象から明示的に除外する（`OT-ROUTE-UNDOCUMENTED-PATH` にしない）。
 - Path Item 階層と Operation 階層の `parameters` は `(name, in)` をキーとして統合し、Operation 側を優先する（Header 名は比較前に小文字正規化）。
 
 ### 2.2.1 スキーマ `$ref` の正規化 (`spec::refs`)
 正規化（§2.3）の前に、スキーマ位置の `$ref` をすべて「文書ルートからの JSON Pointer フラグメント」へ書き換える。`SchemaArena`、方向別ビュー、`jsonschema` Registry が同じ参照先へ到達するようにするため。
-1. 文書の基底 URI を合成値 `specwatch:///openapi.json` とし、スキーマを走査して `$id`（最寄りの基底 URI で解決）ごとのリソース位置と、`$anchor` / `$dynamicAnchor` の位置を索引化する。`properties` などのキーワード構造に沿って走査するため、`$id` という名前のプロパティはキーワードとして扱わない。
+1. 文書の基底 URI を合成値 `oastap:///openapi.json` とし、スキーマを走査して `$id`（最寄りの基底 URI で解決）ごとのリソース位置と、`$anchor` / `$dynamicAnchor` の位置を索引化する。`properties` などのキーワード構造に沿って走査するため、`$id` という名前のプロパティはキーワードとして扱わない。
 2. 各 `$ref` を、その位置で有効な基底 URI（同じオブジェクトの `$id` を含む）に対して RFC 3986 で解決する。リソースが文書内にあれば、フラグメントをパーセント復号し、`/` で始まればそのリソース位置からの JSON Pointer、それ以外は plain-name アンカーとして参照先を求め、`#/<文書ルートからのポインタ>` へ書き換える。
 3. 文書内で解決できない参照（外部ファイル・未知の URI）は書き換えず、§2.2 の外部参照ポリシーに委ねる。ネットワーク取得はしない。存在しない参照先は後段で `SpecError::UnresolvedRef`（`exit 3`）となる。埋め込みリソース内の `#/...` はそのリソース基準で解決し、文書ルートへはフォールバックしない。
-4. 書き換え後は埋め込み `$id` と `$anchor` を削除し、文書全体を単一リソースとして扱う。`$dynamicRef` と埋め込み `$id` が併存する場合は、動的スコープを再現しない旨の `SW-SPEC-UNSUPPORTED` (warning) を出す。
+4. 書き換え後は埋め込み `$id` と `$anchor` を削除し、文書全体を単一リソースとして扱う。`$dynamicRef` と埋め込み `$id` が併存する場合は、動的スコープを再現しない旨の `OT-SPEC-UNSUPPORTED` (warning) を出す。
 
 ### 2.3 OpenAPI 3.0 → JSON Schema Draft 2020-12 正規化 (`spec::normalize`)
 基幹ドキュメント `Value` を再帰走査し、以下を適用する（3.1 の場合は `jsonSchemaDialect` チェックのみ実施）：
@@ -68,16 +68,16 @@
 3. 3.0 仕様の `$ref` 兄弟キーワード: `$ref` キーと同一オブジェクトにある他キーワードを削除（3.1 では削除しない）。
    - **プロジェクト独自の拡張**: 兄弟の `nullable: true` だけは例外として扱い、`{"anyOf": [{"$ref": ...}, {"type": "null"}]}` へ変換する。OpenAPI 3.0.3 の原文では `$ref` の兄弟は無視されるが、実務の 3.0 仕様書では「参照先の型 + `null`」の意図で書かれることが多く、無視すると正しい `null` 応答を誤検出するため。その他の兄弟キーワード（`description` 等）は従来どおり削除する。
    - `exclusiveMaximum` / `exclusiveMinimum` / `nullable` が真偽値以外（例: `exclusiveMinimum: "oops"`）の場合は黙って削除せず、`SpecError::InvalidStructure`（`exit 3`）とする。
-4. 3.1 で `jsonSchemaDialect` が `https://json-schema.org/draft/2020-12/schema` 以外の場合 → `SW-SPEC-UNSUPPORTED` (warning) を出しつつ Draft 2020-12 として処理。
+4. 3.1 で `jsonSchemaDialect` が `https://json-schema.org/draft/2020-12/schema` 以外の場合 → `OT-SPEC-UNSUPPORTED` (warning) を出しつつ Draft 2020-12 として処理。
 
 ### 2.4 方向別（Request / Response）ビュー生成と `readOnly` / `writeOnly`
 正規化済み文書から `request_doc` と `response_doc` の 2 つを複製生成する。
 
 - **Request ビュー (`request_doc`)**:
-  - すべてのスキーマオブジェクト（および 1 段親の `allOf` 枝）において、プロパティ `p` のスキーマ（`SchemaArena::deref` 後）が `readOnly: true` の場合、親の `required` 配列から `p` を除去する。`properties[p]` 本体は残す（送信された場合はバリデータが型検証を通した上で、`schema::annotate` ウォーカーが `SW-REQ-READONLY-SENT` warning を発火させるため）。
+  - すべてのスキーマオブジェクト（および 1 段親の `allOf` 枝）において、プロパティ `p` のスキーマ（`SchemaArena::deref` 後）が `readOnly: true` の場合、親の `required` 配列から `p` を除去する。`properties[p]` 本体は残す（送信された場合はバリデータが型検証を通した上で、`schema::annotate` ウォーカーが `OT-REQ-READONLY-SENT` warning を発火させるため）。
 - **Response ビュー (`response_doc`)**:
   - すべてのスキーマオブジェクト（および 1 段親の `allOf` 枝）において、プロパティ `p` のスキーマ（`deref` 後）が `writeOnly: true` の場合、親の **`required` 配列からのみ `p` を除去し、`properties[p]` 本体は残す**。
-  - これにより、（a）正常系で `password` 等が返らなくても `SW-RES-BODY-SCHEMA` エラーにならず、（b）誤って返された場合は `additionalProperties: false` との二重エラーを防ぎつつ `SW-RES-WRITEONLY-RETURNED` (warning) で正確に警告できる。
+  - これにより、（a）正常系で `password` 等が返らなくても `OT-RES-BODY-SCHEMA` エラーにならず、（b）誤って返された場合は `additionalProperties: false` との二重エラーを防ぎつつ `OT-RES-WRITEONLY-RETURNED` (warning) で正確に警告できる。
 - **参照を含む場合の扱い（両ビュー共通）**:
   - フラグはプロパティのスキーマ自身と、その `$ref` 連鎖上のいずれかのスキーマにあれば有効とする（3.1 の `{$ref: S, writeOnly: true}` を含む。`schema::annotate` の判定も同じ）。
   - 対象プロパティの収集と `required` の除去は、同じインスタンスに適用される `allOf` 枝と `$ref` 先を再帰的にたどる（1 段に限らない）。
@@ -93,8 +93,8 @@
 2. **純粋エイリアス循環の排除**: `ref_target.is_some()` かつ他スキーマキーワードを一切持たないノード群で閉路（`A -> B -> A`）が存在すれば `SpecError::PureAliasCycle` (`exit 3`)。
 3. **停止性保証**: `annotate`（`readOnly`/`writeOnly` 検出）および `locate`（`spec_pointer` 逆引き）は必ず**インスタンス `serde_json::Value` の木構造に沿った下降（有限深さ）** のみを行う。
 4. **`ValidatorSet` コンパイル**:
-   - `request_doc` を `specwatch:///request.json`、`response_doc` を `specwatch:///response.json` として `jsonschema` Registry へ登録する。
-   - 各利用点（`(View, resolved_pointer)` で重複排除）について `{"$ref": "specwatch:///request.json#<pointer>"}`（または `response.json`）を `Draft::Draft202012` でコンパイルする。
+   - `request_doc` を `oastap:///request.json`、`response_doc` を `oastap:///response.json` として `jsonschema` Registry へ登録する。
+   - 各利用点（`(View, resolved_pointer)` で重複排除）について `{"$ref": "oastap:///request.json#<pointer>"}`（または `response.json`）を `Draft::Draft202012` でコンパイルする。
    - 利用点から到達できる `oneOf` / `anyOf` の各分岐も同じ方法で（同じビューで）コンパイルする。`annotate` は discriminator が無い場合、インスタンスがその分岐の validator に適合したときだけ分岐内の `readOnly` / `writeOnly` を拾う（JSON 型が一致するだけの分岐からは断定しない）。分岐のコンパイル失敗は利用点側で報告済みのためエラーにせず、その分岐は不一致として扱う。
 
 ---
@@ -144,9 +144,9 @@ pub struct ObjectShape {
 | --- | --- | --- |
 | `UndocumentedProperty` | `add <schema_ptr>/properties/<name>`（`properties` キー未存在なら親ごと `add`）。新規オブジェクト内 `required` は `--infer-required` 時のみ `always` から生成 | `additionalProperties` が `false` (`AdditionalPropertiesFalse`) またはスキーマ定義あり (`DictionaryLike`)、あるいは新規プロパティ数が `--max-new-properties` 超過 (`DictionaryLike`) |
 | `NullNotAllowed` | 3.1 (`auto`/`type-array`): `replace <schema_ptr>/type` → 配列に `"null"` 追加。3.0 (`auto`/`nullable`): `add <schema_ptr>/nullable` → `true` | ノードが `type` を持たない `$ref` 終端 (`RefNeedsWrapping`) |
-| `TypeWidened` | `replace <schema_ptr>/type` → 既存型と観測型の和（3.1 配列 / 3.0 混在は `x-specwatch-observed-types`） | 合成スキーマ `allOf`/`oneOf`/`anyOf` 配下 (`Composite`) |
+| `TypeWidened` | `replace <schema_ptr>/type` → 既存型と観測型の和（3.1 配列 / 3.0 混在は `x-oastap-observed-types`） | 合成スキーマ `allOf`/`oneOf`/`anyOf` 配下 (`Composite`) |
 | `RequiredNotAlwaysPresent` | `remove <schema_ptr>/required/<idx>`（**添字の降順にソートして生成**し、削除時のインデックスずれを防ぐ） | `--min-samples` 未満 (`TooFewSamples`) |
-| `UndocumentedStatus` | `add <op_ptr>/responses/<code>`（`description: "TODO (specwatch)"` + `content["application/json"].schema`） | `--min-samples` 未満 |
+| `UndocumentedStatus` | `add <op_ptr>/responses/<code>`（`description: "TODO (oastap)"` + `content["application/json"].schema`） | `--min-samples` 未満 |
 
 ### 5.3 YAML 外科編集 (`patch::yaml_edit`) [SHOULD]
 - `SpanIndex` を参照し、対象親ノードが `BlockMap`（`Add`）・`Scalar`（`Replace`）・`BlockSeq`（`Remove`）かつ `via_alias == false` の場合のみバイト区間 `TextEdit` を計画する。
@@ -162,7 +162,7 @@ pub struct ObjectShape {
 - **初期値 (`offset_basis`)**: `0xcbf2_9ce4_8422_2325_u64`
 - **素数 (`prime`)**: `0x0000_0100_0000_01b3_u64`
 - **入力バイト列**（各フィールド間を `0x00` バイトで区切る）:
-  1. `rule.meta().code`（例: `"SW-RES-BODY-SCHEMA"`）
+  1. `rule.meta().code`（例: `"OT-RES-BODY-SCHEMA"`）
   2. `method`（例: `"GET"`、未一致時は `""`）
   3. `path_template`（例: `"/pets/{petId}"`、未一致時は `""`）
   4. `location.part` 文字列（例: `"response.body"`）

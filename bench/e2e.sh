@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end loopback latency benchmark comparing direct upstream vs `specwatch proxy`.
+# End-to-end loopback latency benchmark comparing direct upstream vs `oastap proxy`.
 # Requires: `cargo` (gnu target recommended), `curl`, `python3`, and `oha` with `--worker-threads`.
 set -euo pipefail
 
@@ -24,8 +24,8 @@ if [[ ! "$ROUNDS" =~ ^[1-9][0-9]*$ || ! "$RATE" =~ ^[1-9][0-9]*$ || ! "$STRICT" 
   exit 1
 fi
 
-echo "==> Building release binaries (specwatch + drift-demo upstream)"
-cargo build --release --locked --bin specwatch --bin specwatch-drift-demo
+echo "==> Building release binaries (oastap + drift-demo upstream)"
+cargo build --release --locked --bin oastap --bin oastap-drift-demo
 
 RUN_DIR="$(mktemp -d)"
 READY_FILE="${RUN_DIR}/ready"
@@ -44,7 +44,7 @@ if curl --noproxy '*' --max-time 1 -sS "http://${UPSTREAM_ADDR}/v1/pets/1" >/dev
   exit 1
 fi
 echo "==> Starting upstream on http://${UPSTREAM_ADDR}"
-DEMO_LISTEN="$UPSTREAM_ADDR" "$BIN_DIR/specwatch-drift-demo" &
+DEMO_LISTEN="$UPSTREAM_ADDR" "$BIN_DIR/oastap-drift-demo" &
 UPSTREAM_PID=$!
 for _ in $(seq 1 50); do
   if curl --noproxy '*' --max-time 1 -fsS "http://${UPSTREAM_ADDR}/v1/pets/1" >/dev/null 2>&1; then break; fi
@@ -56,8 +56,8 @@ for _ in $(seq 1 50); do
 done
 curl --noproxy '*' --max-time 1 -fsS "http://${UPSTREAM_ADDR}/v1/pets/1" >/dev/null
 
-echo "==> Starting specwatch proxy"
-"$BIN_DIR/specwatch" proxy \
+echo "==> Starting oastap proxy"
+"$BIN_DIR/oastap" proxy \
   --spec "$SPEC" \
   --upstream "http://${UPSTREAM_ADDR}" \
   --listen 127.0.0.1:0 \
@@ -70,13 +70,13 @@ PROXY_PID=$!
 for _ in $(seq 1 50); do
   [[ -s "$READY_FILE" ]] && break
   if ! kill -0 "$PROXY_PID" 2>/dev/null; then
-    echo "error: specwatch proxy exited before becoming ready" >&2
+    echo "error: oastap proxy exited before becoming ready" >&2
     exit 1
   fi
   sleep 0.1
 done
 if [[ ! -s "$READY_FILE" ]]; then
-  echo "error: specwatch proxy did not become ready" >&2
+  echo "error: oastap proxy did not become ready" >&2
   exit 1
 fi
 PROXY_URL="$(cat "$READY_FILE")"

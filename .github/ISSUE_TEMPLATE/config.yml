@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security Vulnerability Report
-    url: https://github.com/uni-bit/specwatch/security/advisories/new
+    url: https://github.com/uni-bit/oastap/security/advisories/new
     about: Please report security vulnerabilities privately rather than opening a public issue.

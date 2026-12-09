@@ -31,5 +31,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with (ROOT / "Cargo.toml").open("rb") as f:
         version = tomllib.load(f)["workspace"]["package"]["version"]
-    for name in ("specwatch-core", "specwatch"):
+    for name in ("oastap-core", "oastap"):
         verify(args.package_dir, name, version)

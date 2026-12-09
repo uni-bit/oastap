@@ -1,4 +1,4 @@
-# `specwatch` Drift Demo
+# `oastap` Drift Demo
 
 A minimal HTTP/1.1 upstream (`hyper 1.13`) and pre-recorded HAR 1.2 fixture with intentional OpenAPI 3.1 contract drift:
 
@@ -11,8 +11,8 @@ A minimal HTTP/1.1 upstream (`hyper 1.13`) and pre-recorded HAR 1.2 fixture with
 ## Offline HAR demo
 
 ```bash
-specwatch verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
-specwatch patch  --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+oastap verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+oastap patch  --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
 ```
 
 The fixture intentionally violates the contract, so `verify` exits 1.
@@ -21,10 +21,10 @@ The fixture intentionally violates the contract, so `verify` exits 1.
 
 ```bash
 # Terminal 1: start the upstream server
-cargo run --locked -p specwatch-drift-demo
+cargo run --locked -p oastap-drift-demo
 
-# Terminal 2: run traffic through specwatch proxy
-specwatch proxy \
+# Terminal 2: run traffic through oastap proxy
+oastap proxy \
   --spec examples/drift-demo/openapi.yaml \
   --upstream http://127.0.0.1:3000 \
   --listen 127.0.0.1:0 \
