@@ -231,7 +231,8 @@ impl FindingDiagnostic {
             .spec_pointer
             .as_deref()
             .and_then(|s| s.parse::<JsonPointer>().ok())
-            .and_then(|ptr| spec.source.spans.resolve_span(&ptr));
+            .and_then(|ptr| spec.source.spans.resolve_span(&ptr))
+            .map(|s| trim_display_span(&spec.source.text, s));
 
         let label = span.map(|s| {
             let label_text = finding
@@ -292,5 +293,39 @@ impl Diagnostic for FindingDiagnostic {
         self.label
             .clone()
             .map(|l| Box::new(std::iter::once(l)) as Box<dyn Iterator<Item = LabeledSpan> + '_>)
+    }
+}
+
+/// Trims trailing whitespace and line breaks from a display span so `miette` does not
+/// highlight the start of the next sibling YAML key when `saphyr-parser`'s block-end
+/// marker sits after the trailing indentation.
+fn trim_display_span(
+    src: &str,
+    span: specwatch_core::source::Span,
+) -> specwatch_core::source::Span {
+    let start = span.start.min(src.len());
+    let end = span.end.min(src.len());
+    if start >= end {
+        return specwatch_core::source::Span::new(start, end);
+    }
+    let trimmed_len = src[start..end].trim_end().len();
+    specwatch_core::source::Span::new(start, start + trimmed_len)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use specwatch_core::source::Span;
+
+    #[test]
+    fn trim_display_span_excludes_trailing_newline_and_next_line_indent() {
+        let src = "        id:\n          type: integer   # numeric identifier\n        name:\n";
+        let start = src.find("type: integer").unwrap();
+        let end = src.find("name:").unwrap();
+        let trimmed = trim_display_span(src, Span::new(start, end));
+        assert_eq!(
+            &src[trimmed.start..trimmed.end],
+            "type: integer   # numeric identifier"
+        );
     }
 }

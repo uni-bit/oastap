@@ -1,0 +1,33 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in specwatch
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What happened vs. what you expected to happen?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: specwatch version
+      description: Output of `specwatch --version`
+      placeholder: "specwatch 0.1.0"
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS & architecture
+      placeholder: "e.g., Ubuntu 24.04 x86_64, macOS 15 arm64, Windows 11 x86_64"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Command run, minimal OpenAPI spec snippet, and HAR / HTTP request example (please redact any secrets or tokens).
+    validations:
+      required: true

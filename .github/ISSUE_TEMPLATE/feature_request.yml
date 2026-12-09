@@ -1,0 +1,22 @@
+name: Feature Request
+description: Suggest an improvement or new capability for specwatch
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check `NON_GOALS.md` before proposing large scope additions.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Motivation
+      description: What workflow or pain point are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the CLI flag, behavior, or output format you have in mind.
+    validations:
+      required: true

@@ -29,11 +29,11 @@ SW-RES-BODY-SCHEMA
 
   × GET /pets — "pet-1" is not of type "integer" [×1, first: #0]
     ╭─[examples/drift-demo/openapi.yaml:66:11]
- 65 │             id:
- 66 │ ╭─▶           type: integer   # numeric identifier
- 67 │ ├─▶         name:
-    · ╰──── /components/schemas/Pet/properties/id
- 68 │               type: string
+ 65 │         id:
+ 66 │           type: integer   # numeric identifier
+    ·           ──────────────────┬─────────────────
+    ·                             ╰── /components/schemas/Pet/properties/id
+ 67 │         name:
     ╰────
   help: instance pointer: /0/id (part: response.body)
 

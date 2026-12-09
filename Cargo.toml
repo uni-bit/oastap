@@ -58,3 +58,7 @@ lto = "thin"
 codegen-units = 1
 strip = true
 # 重要: panic = "unwind" を維持（検証ワーカーで catch_unwind するため abort 禁止）
+
+[profile.dist]
+inherits = "release"
+lto = "thin"
