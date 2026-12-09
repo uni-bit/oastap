@@ -3,6 +3,7 @@ name = "specwatch"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+readme = "../../README.md"
 rust-version.workspace = true
 repository.workspace = true
 description = "OpenAPI 3.1 native contract verification proxy and traffic-driven spec patch generator CLI"

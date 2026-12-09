@@ -3,6 +3,7 @@ name = "specwatch-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+readme = "../../README.md"
 rust-version.workspace = true
 repository.workspace = true
 description = "Synchronous core engine for OpenAPI 3.0/3.1 contract verification, coverage, and drift patching"

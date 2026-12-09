@@ -218,6 +218,10 @@ pub struct VerifyArgs {
     #[arg(long = "base-url")]
     pub base_urls: Vec<String>,
 
+    /// Fail if no selected HAR exchanges were checked, or selected traffic was incompletely captured.
+    #[arg(long)]
+    pub require_complete: bool,
+
     /// Include CORS preflight (`OPTIONS` + `Access-Control-Request-Method`) requests.
     #[arg(long = "include-preflight")]
     pub include_preflight: bool,
@@ -244,6 +248,10 @@ pub struct CoverageArgs {
     /// Filter HAR entries by URL prefix (repeatable, OR match).
     #[arg(long = "base-url")]
     pub base_urls: Vec<String>,
+
+    /// Fail if no selected HAR exchanges were checked, or selected traffic was incompletely captured.
+    #[arg(long)]
+    pub require_complete: bool,
 
     /// Include CORS preflight requests.
     #[arg(long = "include-preflight")]

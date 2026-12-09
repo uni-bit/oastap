@@ -11,12 +11,13 @@
 
 ## Installation
 
-Build from a local checkout. The GitHub Actions example uses the release installer, which requires a published release.
+Install from a checkout of the revision you intend to use. No release installer or registry publication is required.
 
 ### From source (Rust 1.88+, Edition 2024)
 
 ```bash
 cargo install --locked --path crates/specwatch
+specwatch --version
 ```
 
 ## Quick Start
@@ -45,7 +46,7 @@ specwatch coverage --spec openapi.yaml --show-uncovered traffic.har
 specwatch explain SW-RES-BODY-SCHEMA
 ```
 
-See [`examples/drift-demo/`](examples/drift-demo/) for a runnable demo server and [`examples/github-actions/specwatch.yml`](examples/github-actions/specwatch.yml) for a ready-to-use GitHub Actions workflow.
+See [`examples/drift-demo/`](examples/drift-demo/) for a runnable demo server and [`examples/github-actions/specwatch.yml`](examples/github-actions/specwatch.yml) for a GitHub Actions template. Set its `SPECWATCH_REV` repository variable to a reviewed full commit SHA and adapt its upstream service and test command. The runner needs read access to the source repository.
 
 ## Design Principles
 
@@ -81,6 +82,8 @@ Precedence: `2 > 3 > 4 > 5 > 1 > 0`.
 | [`docs/rules.md`](docs/rules.md) | Full catalog of all 24 `SW-*` rules, negative-test downgrade rules, fingerprints |
 | [`docs/report.schema.json`](docs/report.schema.json) | Formal JSON Schema (Draft 2020-12) for `--format json` |
 | [`docs/ci-integration.md`](docs/ci-integration.md) | CI, release (`cargo-dist`), audit, and user GitHub Actions integration |
+
+See the [source and crate release checks](docs/release-checklist.md) to verify a release candidate without publishing it.
 
 ## Benchmarks
 

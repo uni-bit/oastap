@@ -14,6 +14,7 @@ pub fn run(args: CoverageArgs) -> ExitStatus {
         &args.base_urls,
         args.include_preflight,
         args.max_har_size,
+        args.require_complete,
         FailOnLevel::Never,
         args.show_uncovered,
     )
