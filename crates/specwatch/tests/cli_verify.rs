@@ -369,3 +369,117 @@ fn sarif_uses_encoded_uri_and_column_kind() {
     assert_eq!(location["uri"], "spec%20%23%201.yaml");
     assert_eq!(location["uriBaseId"], "%SRCROOT%");
 }
+
+const EMPTY_HAR: &str = r#"{"log":{"version":"1.2","entries":[]}}"#;
+
+fn check_capture(command: &str, har: &str, extra: &[&str], code: i32) -> (Value, String) {
+    let output = specwatch_cmd()
+        .arg(command)
+        .arg("--spec")
+        .arg(fixture("petstore-3.1.yaml"))
+        .args(["--format", "json"])
+        .args(extra)
+        .arg("-")
+        .write_stdin(har)
+        .assert()
+        .code(code)
+        .get_output()
+        .clone();
+    (
+        serde_json::from_slice(&output.stdout).unwrap(),
+        stderr_of(&output),
+    )
+}
+
+#[test]
+fn empty_capture_warns_by_default_and_fails_when_required() {
+    for command in ["verify", "coverage"] {
+        let (report, stderr) = check_capture(command, EMPTY_HAR, &[], 0);
+        assert_eq!(report["summary"]["result"], "pass");
+        assert!(stderr.contains("no HAR exchanges were checked"));
+        let (_, quiet_stderr) = check_capture(command, EMPTY_HAR, &["--quiet"], 0);
+        assert!(!quiet_stderr.contains("no HAR exchanges were checked"));
+
+        let (report, stderr) = check_capture(
+            command,
+            EMPTY_HAR,
+            &["--require-complete", "--fail-on", "never", "--quiet"],
+            1,
+        );
+        assert_eq!(report["input"]["exchanges_checked"], 0);
+        assert_eq!(report["summary"]["result"], "fail");
+        assert!(stderr.contains("no HAR exchanges were checked"));
+    }
+}
+
+#[test]
+fn require_complete_applies_after_filters_and_across_all_inputs() {
+    let valid = std::fs::read_to_string(fixture("valid.har")).unwrap();
+    for command in ["verify", "coverage"] {
+        for filter in [
+            ["--base-url", "https://absent.invalid/"],
+            ["--skip-path", "/pets"],
+        ] {
+            let (report, _) = check_capture(
+                command,
+                &valid,
+                &["--require-complete", filter[0], filter[1]],
+                1,
+            );
+            assert_eq!(report["summary"]["result"], "fail");
+            assert_eq!(report["input"]["exchanges_checked"], 0);
+        }
+
+        // An empty file in a batch and deliberate exclusions should not fail an otherwise
+        // useful verification. Only a subset of valid.har matches the GET query prefix.
+        let valid_path = fixture("valid.har");
+        let (report, _) = check_capture(
+            command,
+            EMPTY_HAR,
+            &[
+                "--require-complete",
+                "--base-url",
+                "https://api.example.com/v1/pets?",
+                valid_path.to_str().unwrap(),
+            ],
+            0,
+        );
+        assert_eq!(report["summary"]["result"], "pass");
+        assert!(report["input"]["exchanges_checked"].as_u64().unwrap() > 0);
+        assert!(report["input"]["exchanges_skipped"].as_u64().unwrap() > 0);
+    }
+}
+
+#[test]
+fn require_complete_rejects_incomplete_selected_entries_even_if_findings_are_ignored() {
+    let har = r#"{"log":{"version":"1.2","entries":[{"request":{"method":"GET","url":"https://api.example.com/v1/pets"},"response":{"status":0}}]}}"#;
+    let (report, stderr) = check_capture(
+        "verify",
+        har,
+        &[
+            "--require-complete",
+            "--fail-on",
+            "never",
+            "--ignore-rule",
+            "SW-HAR-ENTRY-INCOMPLETE",
+        ],
+        1,
+    );
+    assert_eq!(report["summary"]["result"], "fail");
+    assert!(stderr.contains("could not be fully verified"));
+
+    let valid = std::fs::read_to_string(fixture("valid.har")).unwrap();
+    let (report, _) = check_capture(
+        "verify",
+        &valid,
+        &[
+            "--require-complete",
+            "--fail-on",
+            "never",
+            "--max-body-size",
+            "1B",
+        ],
+        1,
+    );
+    assert_eq!(report["summary"]["result"], "fail");
+}

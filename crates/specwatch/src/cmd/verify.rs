@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use anstream::{AutoStream, ColorChoice};
 use specwatch_core::aggregate::{Aggregate, FinishOptions};
-use specwatch_core::check::{CheckOptions, Engine};
+use specwatch_core::check::{CheckOptions, Engine, RuleId};
 use specwatch_core::report::{
     FailOnLevel, InputKind, JsonReporter, MarkdownReporter, Report, ReportResult, Reporter,
     SarifReporter, render_spec_error_sarif,
@@ -29,6 +29,7 @@ pub fn run(args: VerifyArgs) -> ExitStatus {
         &args.base_urls,
         args.include_preflight,
         args.max_har_size,
+        args.require_complete,
         default_fail_on,
         false,
     )
@@ -42,6 +43,7 @@ pub fn run_har_verification(
     base_urls: &[String],
     include_preflight: bool,
     max_har_size: u64,
+    require_complete: bool,
     default_fail_on: FailOnLevel,
     show_uncovered: bool,
 ) -> ExitStatus {
@@ -89,6 +91,7 @@ pub fn run_har_verification(
     );
 
     let mut aggregate = Aggregate::new();
+    let mut incomplete_exchanges = 0u64;
     let mut next_seq = 0u64;
 
     for (idx, file_arg) in har_files.iter().enumerate() {
@@ -111,12 +114,33 @@ pub fn run_har_verification(
         aggregate.record_pre_skipped(har_res.skipped_entries);
         for exchange in &har_res.exchanges {
             let outcome = engine.check(exchange);
+            // Test capture integrity before --ignore-rule filters findings during aggregation.
+            // An intentionally excluded path is not a capture failure.
+            if require_complete
+                && !outcome.skipped
+                && (exchange.request.body.is_truncated_or_aborted()
+                    || exchange
+                        .response
+                        .as_ref()
+                        .is_some_and(|r| r.body.is_truncated_or_aborted())
+                    || outcome.findings.iter().any(|f| {
+                        matches!(
+                            f.rule,
+                            RuleId::HarEntryIncomplete
+                                | RuleId::BodyTruncated
+                                | RuleId::BodyUndecodable
+                                | RuleId::Internal
+                        )
+                    }))
+            {
+                incomplete_exchanges += 1;
+            }
             aggregate.absorb(outcome, false);
         }
     }
 
     let fail_on = common.fail_on.map_or(default_fail_on, FailOnLevel::from);
-    let report = aggregate.finish(
+    let mut report = aggregate.finish(
         &spec,
         &FinishOptions {
             input_kind: InputKind::Har,
@@ -129,6 +153,22 @@ pub fn run_har_verification(
             patch: None,
         },
     );
+
+    if report.input.exchanges_checked == 0 {
+        if require_complete {
+            eprintln!(
+                "error: --require-complete: no HAR exchanges were checked; check the capture and selection filters"
+            );
+            report.summary.result = ReportResult::Fail;
+        } else if !common.quiet {
+            eprintln!("warning: no HAR exchanges were checked; use --require-complete to fail CI");
+        }
+    } else if incomplete_exchanges > 0 {
+        eprintln!(
+            "error: --require-complete: {incomplete_exchanges} selected HAR exchange(s) could not be fully verified"
+        );
+        report.summary.result = ReportResult::Fail;
+    }
 
     // Emit the stdout report and every `--report FMT=PATH` file; one failed output must not
     // prevent the others from being written. Any failure results in exit 4.

@@ -78,6 +78,7 @@ specwatch verify --spec <SPEC> [COMMON_ARGS] [OPTIONS] <HAR>...
 
 - `<HAR>...`: 1 個以上の HAR 1.2 ファイル。`-` は標準入力（1 回のみ指定可）。
 - `--base-url <URL>`: 対象エントリの URL 接頭辞フィルタ（複数指定可、OR 一致）。例: `--base-url http://localhost:3000`。一致しないエントリは `exchanges_skipped` として計数。
+- `--require-complete`: CI 用。全入力を通してフィルタ適用後の検証対象が 0 件、または選択したエントリのキャプチャ欠落・本文切り捨て・復号失敗などで検証が不完全なら、`--fail-on never` や `--ignore-rule` にかかわらずレポートは `fail`、終了コードは 1。対象が残っていれば意図的な除外は失敗扱いにしない。既定では 0 件でも従来の終了コードを維持し、標準エラーに警告を出す（`--quiet` で抑制）。
 - `--include-preflight`: `OPTIONS` かつ `Access-Control-Request-Method` ヘッダを持つ CORS プリフライトを検証対象に含める（既定は除外し `exchanges_skipped` へ計数）。
 - `--max-har-size <SIZE>`: 既定 `512MiB`。超過時は `exit 4`。
 
@@ -135,7 +136,7 @@ specwatch patch --spec <SPEC> [OPTIONS] <HAR>...
 | コード | Variant | 発生条件 |
 | :---: | --- | --- |
 | `0` | `Ok` | 正常終了（閾値超過 Finding なし / `--check` ドリフトなし / カバレッジ閾値達成） |
-| `1` | `Failed` | `--fail-on` 以上の Finding あり / `patch --check` でドリフトあり / `--min-coverage`・`--min-response-coverage` 未達 |
+| `1` | `Failed` | `--fail-on` 以上の Finding あり / `--require-complete` 条件未達 / `patch --check` でドリフトあり / `--min-coverage`・`--min-response-coverage` 未達 |
 | `2` | `Usage` | CLI 引数構文エラー、`https://` やパス付き `--upstream`、`--write` と `--check` の同時指定 |
 | `3` | `Spec` | 仕様書ファイル読込失敗、YAML/JSON 構文エラー、重複キー、未対応バージョン、未解決/外部 `$ref`、純粋エイリアス循環、曖昧パス、スキーマコンパイル失敗 |
 | `4` | `Input` | HAR ファイル読込・構文エラー、`--max-har-size` 超過、プロキシ待受 bind 失敗、出力ファイル書込失敗 |

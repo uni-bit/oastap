@@ -9,18 +9,15 @@
 | ワークフロー | トリガ | 実行内容 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | `push` / `pull_request` | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --locked`（`ubuntu-latest`, `macos-latest`, `windows-latest`）、MSRV ジョブ（Rust `1.88.0` で `cargo check`）、`cargo deny check` |
-| `.github/workflows/release.yml` | `v*` タグ | `cargo-dist` (`dist init`) が生成したリリースワークフロー |
-| `.github/workflows/release-plz.yml` | `main` への `push` | バージョン更新 PR、CHANGELOG 生成、マージ時の crates.io 公開（`specwatch-core` → `specwatch`）とタグ作成（※） |
-| `.github/workflows/audit.yml` | 週次 `cron` | `cargo deny check advisories`（失敗時は自動 Issue 起票） |
-| `.github/workflows/demo.yml` | `workflow_dispatch` | `charmbracelet/vhs-action` で `demo/demo.tape` から GIF 再生成し PR 作成 |
+| `.github/workflows/release.yml` | `pull_request` / SemVer タグ `push` | `cargo-dist`（`v0.34.0`）によるリリース計画検証（PR 時 `dist plan`）および 5 ターゲットのバイナリ・アーカイブ・shell/PowerShell インストーラ・SHA-256 チェックサムのビルドと GitHub Release 作成（タグ push 時） |
 
-> **※ 注意**: `GITHUB_TOKEN` で作成したタグは他ワークフローを起動しないため、`release-plz` から `release.yml` を連鎖起動するには GitHub App トークンまたは細粒度 PAT を設定する。
+crates.io 公開、週次監査、デモ再生成のワークフローは未設定です。また、初回タグ push による実際のバイナリ配布まではリリース物・署名の検証は完了していません。
 
 ---
 
 ## 2. ビルドターゲットと `cargo-dist` / `deny.toml`
 
-### 2.1 ビルドターゲット
+### 2.1 設定上のビルドターゲット（配布実績ではありません）
 
 | ターゲット | ランナー | 方式 | Tier |
 | --- | --- | --- | :---: |
@@ -30,7 +27,7 @@
 | `x86_64-apple-darwin` | `macos-latest` | クロスビルド（`rustup target add`） | 2 |
 | `x86_64-pc-windows-msvc` | `windows-latest` | ネイティブ | 1 |
 
-`crates/specwatch/Cargo.toml` には `[package.metadata.binstall]` を設定し、`cargo binstall specwatch` を無保守でサポートする。
+`crates/specwatch/Cargo.toml` には `[package.metadata.binstall]` がありますが、対応する公開済みリリースが必要です。リリース前は README のソースインストール手順を使ってください。
 
 ### 2.2 `deny.toml` 必須禁止リスト（原則 P3）
 
@@ -54,39 +51,9 @@ allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.
 
 ## 3. 利用者向け GitHub Actions 導入例 (`examples/github-actions/specwatch.yml`)
 
-### 3.1 透過プロキシ + SARIF + Step Summary 統合例
+### 3.1 透過プロキシを使った CI 例
 
-```yaml
-name: api-contract
-on: [pull_request]
-permissions:
-  contents: read
-  security-events: write
-
-jobs:
-  contract:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@<COMMIT_SHA>
-      - name: Install specwatch
-        run: curl --proto '=https' --tlsv1.2 -LsSf https://github.com/<owner>/specwatch/releases/latest/download/specwatch-installer.sh | sh
-      - name: Start upstream API
-        run: docker compose up -d api # http://localhost:3000
-      - name: Run integration tests via specwatch
-        run: |
-          specwatch proxy --spec openapi.yaml --upstream http://localhost:3000 \
-            --listen 127.0.0.1:0 --export-env BASE_URL \
-            --report sarif=specwatch.sarif \
-            --report markdown="$GITHUB_STEP_SUMMARY" \
-            --min-coverage 70 -- npm test
-      - uses: github/codeql-action/upload-sarif@<COMMIT_SHA>
-        if: always()
-        with:
-          sarif_file: specwatch.sarif
-          category: specwatch
-```
-
-> 補足: GitHub Code Scanning (`upload-sarif`) は公開リポジトリでは無償、非公開リポジトリでは GitHub Advanced Security が必要です。
+[実行例の YAML](../examples/github-actions/specwatch.yml) を基準にしてください。使う側の Actions 変数 `SPECWATCH_REV` に、確認済みの SpecWatch の完全なコミット SHA（40 桁）を指定します。ソースにアクセスできるランナーと Rust が必要です。非公開リポジトリの場合、別リポジトリの通常の `GITHUB_TOKEN` だけではそのソースへのアクセス権は付与されません。外部からの PR に認証情報を渡さないでください。サービス名、仕様ファイル、テストコマンドは利用側に合わせてください。例はレポートをランナー内の一時ファイルにのみ保存し、Step Summary への書き込みや SARIF アップロードは行いません。アップロードを追加する場合は、合成データを使うか、URL・ヘッダー・本文に由来する値を共有してよいか事前に確認してください。アプリやテスト自体のログは別途確認が必要です。
 
 ### 3.2 Playwright HAR 検証例
 
@@ -97,5 +64,5 @@ const context = await browser.newContext({
 ```
 
 ```bash
-specwatch verify --spec openapi.yaml --base-url http://localhost:3000/api traffic.har
+specwatch verify --require-complete --spec openapi.yaml --base-path /api traffic.har
 ```

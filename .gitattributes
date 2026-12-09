@@ -1,0 +1,12 @@
+# Normalize line endings across platforms
+* text=auto eol=lf
+
+# Shell scripts must always use LF so they work in WSL, Git Bash, Linux, and macOS
+*.sh text eol=lf
+
+# Binary files
+*.png binary
+*.gif binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
