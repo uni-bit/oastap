@@ -9,27 +9,14 @@
 | ワークフロー | トリガ | 実行内容 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | `push` / `pull_request` | `cargo fmt --all --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace --locked`（`ubuntu-latest`, `macos-latest`, `windows-latest`）、MSRV ジョブ（Rust `1.88.0` で `cargo check`）、`cargo deny check` |
-| `.github/workflows/release.yml` | `pull_request` / SemVer タグ `push` | `cargo-dist`（`v0.34.0`）によるリリース計画検証（PR 時 `dist plan`）および 5 ターゲットのバイナリ・アーカイブ・shell/PowerShell インストーラ・SHA-256 チェックサムのビルドと GitHub Release 作成（タグ push 時） |
 
-crates.io 公開、週次監査、デモ再生成のワークフローは未設定です。バイナリ配布物は GitHub Releases（`v0.1.0` 以降）で SHA-256 チェックサム付きで公開されますが、コード署名は未設定です。
+GitHub Releases はソースのみを公開します。検証済みコミットにタグを付け、そのタグの GitHub Release を作成します。GitHub が生成するソース ZIP / tar.gz を使い、ビルド済みバイナリやインストーラーは添付しません。導入は [README のソースビルド手順](../README.md#installation) を参照してください。
 
 ---
 
-## 2. ビルドターゲットと `cargo-dist` / `deny.toml`
+## 2. 依存関係チェック
 
-### 2.1 設定上のビルドターゲット（配布実績ではありません）
-
-| ターゲット | ランナー | 方式 | Tier |
-| --- | --- | --- | :---: |
-| `x86_64-unknown-linux-musl` | `ubuntu-latest` | ネイティブ + `musl-tools`（静的リンク） | 1 |
-| `aarch64-unknown-linux-musl` | `ubuntu-24.04-arm` | ネイティブ ARM64 ランナー | 1 |
-| `aarch64-apple-darwin` | `macos-latest` | ネイティブ | 1 |
-| `x86_64-apple-darwin` | `macos-latest` | クロスビルド（`rustup target add`） | 2 |
-| `x86_64-pc-windows-msvc` | `windows-latest` | ネイティブ | 1 |
-
-`crates/oastap/Cargo.toml` には `[package.metadata.binstall]` がありますが、対応する公開済みリリースが必要です。リリース前は README のソースインストール手順を使ってください。
-
-### 2.2 `deny.toml` 必須禁止リスト（原則 P3）
+### 2.1 `deny.toml` 必須禁止リスト（原則 P3）
 
 ```toml
 [bans]

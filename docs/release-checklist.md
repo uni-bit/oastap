@@ -27,4 +27,5 @@ Run these checks **before** publishing. None of these commands publish a crate, 
 
    If you set `CARGO_TARGET_DIR`, pass its `package` subdirectory instead. Each archive must contain the root README and both license texts. Update the package-local license copies when the workspace license changes.
 
-4. Verify the consumer workflow can fetch the exact reviewed commit using the intended runner credentials. Do not give repository credentials to untrusted pull requests. Source and Cargo checks do **not** exercise the release installers or establish that an executable is signed. Test each intended binary on its native platform and check signatures before announcing binary distribution.
+4. Verify the consumer workflow can fetch the exact reviewed commit using the intended runner credentials. Do not give repository credentials to untrusted pull requests.
+5. Create the GitHub Release for the tested tag. Use the GitHub-generated source ZIP and tar.gz and link to the source installation instructions; do not attach binaries or installers.

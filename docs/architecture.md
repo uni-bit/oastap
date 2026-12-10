@@ -15,7 +15,6 @@
 oastap/
 ├── Cargo.toml                        # [workspace] + workspace.dependencies + profile
 ├── Cargo.lock                        # バイナリ再現性のためコミット必須
-├── dist-workspace.toml               # cargo-dist 設定
 ├── deny.toml                         # cargo-deny（ライセンス/脆弱性/C依存禁止）
 ├── rust-toolchain.toml               # 開発用 stable 固定
 ├── README.md / AGENTS.md / NON_GOALS.md

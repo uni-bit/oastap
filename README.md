@@ -17,9 +17,81 @@ Single Rust binary. Pure Rust runtime with zero C dependencies.
 - **Comment-preserving spec patches** — Infers minimal drift patches as RFC 6902 JSON Patch or Unified YAML Diff (`--patch-format diff` / `--write`) while preserving your YAML comments and formatting.
 - **Coverage & CI-ready reports** — Tracks operation and response status coverage (`--min-coverage`, `--min-response-coverage`) and outputs deterministically in **Terminal** (`miette` snippets), **JSON** (`schema_version: "1"`), **SARIF 2.1.0**, and **Markdown** (`$GITHUB_STEP_SUMMARY`).
 
+## Installation
+
+oastap is distributed as source code. Install with Rust 1.88 or newer.
+
+```bash
+git clone https://github.com/uni-bit/oastap.git
+cd oastap
+cargo install --locked --path crates/oastap
+oastap --version
+```
+
+Or install a pinned commit SHA (recommended for CI):
+
+```bash
+cargo install --locked \
+  --git https://github.com/uni-bit/oastap.git \
+  --rev <40-CHAR-COMMIT-SHA> \
+  oastap
+```
+
+## Quick Start
+
+### Verify an offline HAR 1.2 capture
+
+From the checkout root, start with a known-good capture (PASS, exit 0):
+
+```bash
+oastap verify --require-complete --spec tests/fixtures/petstore-3.1.yaml tests/fixtures/valid.har
+```
+
+Then try a fixture with intentional contract drift (FAIL, exit 1):
+
+```bash
+oastap verify --require-complete --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+```
+
+### Wrap existing integration tests behind the reverse proxy
+
+```bash
+oastap proxy \
+  --spec openapi.yaml \
+  --upstream http://127.0.0.1:3000 \
+  --listen 127.0.0.1:0 \
+  --export-env BASE_URL \
+  --report sarif=oastap.sarif \
+  --report markdown="$GITHUB_STEP_SUMMARY" \
+  --patch-out drift.diff \
+  -- pytest -q
+```
+
+### Generate or check minimal spec patches
+
+```bash
+# Print a comment-preserving YAML diff to stdout
+oastap patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
+
+# Fail with exit code 1 if drift is detected (CI check mode)
+oastap patch --spec examples/drift-demo/openapi.yaml --check examples/drift-demo/drift.har
+```
+
+### Inspect coverage or explain any rule
+
+```bash
+oastap coverage --spec openapi.yaml --show-uncovered traffic.har
+oastap explain OT-RES-BODY-SCHEMA
+```
+
+For a runnable demo server and sample fixtures, see [`examples/drift-demo/`](examples/drift-demo/).  
+For CI setup, see [`examples/github-actions/oastap.yml`](examples/github-actions/oastap.yml) (set the `OASTAP_REV` repository variable to a reviewed 40-character commit SHA and adapt the upstream service and test command; the runner needs read access to the source repository).
+
 ## See It in Action
 
 ### 1. Detect contract drift with source-pinned diagnostics
+
+This fixture contains intentional contract drift (FAIL, exit 1).
 
 ```bash
 oastap verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
@@ -71,84 +143,6 @@ oastap patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.h
 +          x-oastap-observed:
 +            type: string
 ```
-
-## Installation
-
-Prebuilt binaries for Linux (`x86_64` / `aarch64` musl), macOS (`aarch64` / `x86_64`), and Windows (`x86_64`) are published on [GitHub Releases](https://github.com/uni-bit/oastap/releases).
-
-### Prebuilt binary (recommended)
-
-**macOS / Linux:**
-
-```sh
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/uni-bit/oastap/releases/latest/download/oastap-installer.sh | sh
-```
-
-**Windows (PowerShell):**
-
-```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/uni-bit/oastap/releases/latest/download/oastap-installer.ps1 | iex"
-```
-
-### From source (Rust 1.88+, Edition 2024)
-
-```bash
-git clone https://github.com/uni-bit/oastap.git
-cd oastap
-cargo install --locked --path crates/oastap
-oastap --version
-```
-
-Or install a pinned commit SHA (recommended for CI):
-
-```bash
-cargo install --locked \
-  --git https://github.com/uni-bit/oastap.git \
-  --rev <40-CHAR-COMMIT-SHA> \
-  oastap
-```
-
-## Quick Start
-
-### Verify an offline HAR 1.2 capture
-
-```bash
-oastap verify --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
-```
-
-### Wrap existing integration tests behind the reverse proxy
-
-```bash
-oastap proxy \
-  --spec openapi.yaml \
-  --upstream http://127.0.0.1:3000 \
-  --listen 127.0.0.1:0 \
-  --export-env BASE_URL \
-  --report sarif=oastap.sarif \
-  --report markdown="$GITHUB_STEP_SUMMARY" \
-  --patch-out drift.diff \
-  -- pytest -q
-```
-
-### Generate or check minimal spec patches
-
-```bash
-# Print a comment-preserving YAML diff to stdout
-oastap patch --spec examples/drift-demo/openapi.yaml examples/drift-demo/drift.har
-
-# Fail with exit code 1 if drift is detected (CI check mode)
-oastap patch --spec examples/drift-demo/openapi.yaml --check examples/drift-demo/drift.har
-```
-
-### Inspect coverage or explain any rule
-
-```bash
-oastap coverage --spec openapi.yaml --show-uncovered traffic.har
-oastap explain OT-RES-BODY-SCHEMA
-```
-
-For a runnable demo server and sample fixtures, see [`examples/drift-demo/`](examples/drift-demo/).  
-For CI setup, see [`examples/github-actions/oastap.yml`](examples/github-actions/oastap.yml) (set the `OASTAP_REV` repository variable to a reviewed 40-character commit SHA and adapt the upstream service and test command; the runner needs read access to the source repository).
 
 ## Design Principles
 
