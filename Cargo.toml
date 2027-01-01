@@ -13,8 +13,8 @@ repository = "https://github.com/uni-bit/oastap"
 # --- core (同期・純粋・C依存ゼロ) ---
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-saphyr-parser = "0.4.1"
-jsonschema = { version = "0.64.0", default-features = false }
+saphyr-parser = "0.5.0"
+jsonschema = { version = "0.68.0", default-features = false }
 http = "1"
 bytes = "1"
 indexmap = "2"
@@ -27,7 +27,7 @@ base64 = "0.23"
 # W3 (infer / patch)
 bitflags = "2"
 similar = "3"
-json-patch = { version = "5.0.0", default-features = false }
+json-patch = { version = "6.0.0", default-features = false }
 
 # --- bin (CLI・非同期I/O) ---
 clap = { version = "4.6.10", features = ["derive", "env", "wrap_help"] }
